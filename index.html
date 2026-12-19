@@ -18,29 +18,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"LocalBusiness","name":"Kimaaya","slogan":"Small gestures, big connections.","description":"Corporate gifting brand from Gurugram, Delhi NCR. Customised hampers, welcome and onboarding kits, eco-friendly desk sets, plantable calendars, office stationery and branded merchandise. No minimum order; customised for every budget; pan-India delivery.","url":"https://www.kimaaya.co","email":"hello@kimaaya.co","telephone":"+91 9354065051","founder":{"@type":"Person","name":"Meha Sharma"},"address":{"@type":"PostalAddress","addressLocality":"Gurugram","addressRegion":"Haryana","addressCountry":"IN"},"areaServed":["Gurugram","Delhi","Noida","Faridabad","Ghaziabad","India"],"sameAs":["https://www.instagram.com/kimaaya2026/"]}
-
-(function(){
-  var sheet = document.getElementById('ask-sheet');
-  var nameEl = document.getElementById('ask-name');
-  var wa = document.getElementById('ask-wa');
-  var mail = document.getElementById('ask-mail');
-  function openSheet(name){
-    nameEl.textContent = name;
-    var msg = "Hi Kimaaya, I'd like to know more about the " + name + " \u2014 please share options and the catalogue. Thank you.";
-    wa.href = 'https://wa.me/919354065051?text=' + encodeURIComponent(msg);
-    mail.href = 'mailto:hello@kimaaya.co?subject=' + encodeURIComponent(name + ' \u2014 Kimaaya') + '&body=' + encodeURIComponent(msg);
-    sheet.hidden = false;
-    document.body.style.overflow = 'hidden';
-  }
-  function closeSheet(){ sheet.hidden = true; document.body.style.overflow = ''; }
-  document.addEventListener('click', function(e){
-    var btn = e.target.closest('[data-ask]');
-    if(btn){ openSheet(btn.getAttribute('data-ask')); return; }
-    if(e.target.closest('[data-close]')) closeSheet();
-  });
-  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !sheet.hidden) closeSheet(); });
-})();
-
 </script>
 <style>
   :root{
@@ -613,6 +590,29 @@
   });
   update();
 })();
+
+(function(){
+  var sheet = document.getElementById('ask-sheet');
+  var nameEl = document.getElementById('ask-name');
+  var wa = document.getElementById('ask-wa');
+  var mail = document.getElementById('ask-mail');
+  function openSheet(name){
+    nameEl.textContent = name;
+    var msg = "Hi Kimaaya, I'd like to know more about the " + name + " \u2014 please share options and the catalogue. Thank you.";
+    wa.href = 'https://wa.me/919354065051?text=' + encodeURIComponent(msg);
+    mail.href = 'mailto:hello@kimaaya.co?subject=' + encodeURIComponent(name + ' \u2014 Kimaaya') + '&body=' + encodeURIComponent(msg);
+    sheet.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeSheet(){ sheet.hidden = true; document.body.style.overflow = ''; }
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('[data-ask]');
+    if(btn){ openSheet(btn.getAttribute('data-ask')); return; }
+    if(e.target.closest('[data-close]')) closeSheet();
+  });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+})();
+
 </script>
 </body>
 </html>
