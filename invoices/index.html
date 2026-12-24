@@ -67,6 +67,7 @@ h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
 .stat .val{font-size:24px;font-weight:700;margin-top:4px}
 .stat .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
 table{width:100%;border-collapse:collapse;font-size:14px}
+.tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line)}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 tr:last-child td{border-bottom:0}
@@ -95,7 +96,7 @@ tbody tr:hover{background:#FDF9F4}
 .modal form{display:grid;gap:14px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
-.modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+.modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px;flex-wrap:wrap}
 .line-items{border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 .line-items table th,.line-items table td{padding:8px}
 .line-items input{padding:7px 9px;font-size:14px}
@@ -131,12 +132,35 @@ tbody tr:hover{background:#FDF9F4}
   .bottomnav button{flex:1;background:none;border:0;color:#EADCD0;font-size:11.5px;padding:8px 4px;white-space:nowrap}
   .bottomnav button.active{color:#fff;font-weight:700}
   .grid2,.grid3{grid-template-columns:1fr}
-  .inv-doc{padding:20px}
+  .login-card{padding:28px 20px}
+  .login-card .row2{grid-template-columns:1fr}
+  .card{padding:14px 16px}
+  .stat{padding:14px}
+  .stat .val{font-size:19px}
+  /* 16px inputs stop iOS zooming the page when a field is tapped */
+  input,select,textarea{font-size:16px}
+  .line-items input{font-size:16px}
+  .line-items table{min-width:480px}
+  .modal-back{padding:12px 8px}
+  .modal{padding:18px 16px}
+  .modal .actions .btn{flex:1 1 40%}
+  .kv{grid-template-columns:1fr;gap:2px 0}
+  .inv-doc{padding:18px 16px}
+  .inv-doc .top{flex-direction:column;gap:10px}
+  .inv-doc .meta{text-align:left}
+  .tbl table{min-width:520px}
   .totals{width:100%}
+  #toast{bottom:84px}
   /* tables scroll sideways inside their card instead of overflowing it */
   #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #itemList, #agingReport, #topCustomers { overflow-x: auto; }
   th, td.num { white-space: nowrap; }
   td a { white-space: nowrap; }
+}
+@media (max-width:480px){
+  h1{font-size:20px}
+  .stat .val{font-size:17px}
+  .inv-doc h1{font-size:22px}
+  .inv-doc{padding:16px 12px}
 }
 @media print{
   body{background:#fff}
@@ -674,12 +698,95 @@ function invoiceLineRow(item) {
     '<td class="num li-amt">₹0</td>' +
     '<td><button type="button" class="btn subtle small li-del">×</button></td></tr>';
 }
-function openInvoiceForm(invId) {
+
+/* Save an invoice from a collected form state (used by the form and by Preview). */
+async function saveInvoiceFromState(st, inv, mode) {
+  if (mode === 'issue' && !numberingReady()) {
+    toast('Confirm your last settled invoice number in Settings first — new invoices cannot be issued without it.');
+    return null;
+  }
+  if (!st.lines.length) { toast('Add at least one item.'); return null; }
+  const isNew = !inv;
+  const cust = state.customers.find(c => c.id === st.customerId);
+  const payload = {
+    customer_id: st.customerId || null,
+    customer_name: cust ? cust.name : '',
+    issue_date: st.issueDate,
+    due_date: st.dueDate,
+    place_of_supply: st.place,
+    status: mode === 'issue' ? 'sent' : 'draft',
+    subtotal: st.sub, cgst: st.cgst, sgst: st.sgst, igst: st.igst, total: st.total,
+    amount_in_words: amountInWords(st.total),
+    notes: st.notes,
+  };
+  if (isNew && mode === 'issue') payload.invoice_number = state.settings.next_invoice_number;
+  if (inv) payload.invoice_number = inv.invoice_number || null;
+  let savedId = inv ? inv.id : null;
+  if (inv) {
+    const { error } = await sb.from('invoices').update(payload).eq('id', inv.id);
+    if (error) { toast('Could not save: ' + error.message); return null; }
+    await sb.from('invoice_items').delete().eq('invoice_id', inv.id);
+  } else {
+    const { data, error } = await sb.from('invoices').insert(payload).select('id').single();
+    if (error) { toast('Could not save: ' + error.message); return null; }
+    savedId = data.id;
+  }
+  const { error: liErr } = await sb.from('invoice_items').insert(st.lines.map(l => ({ ...l, invoice_id: savedId })));
+  if (liErr) { toast('Invoice saved but items failed: ' + liErr.message); }
+  if (mode === 'issue' && isNew) {
+    const next = nextNumberAfter(state.settings.next_invoice_number);
+    await sb.from('app_settings').update({ next_invoice_number: next }).eq('id', 1);
+    state.settings.next_invoice_number = next;
+    updateNextLabel();
+  }
+  await loadAll(); renderAll(); closeModal();
+  toast(mode === 'issue' ? 'Invoice ' + (payload.invoice_number || '') + ' issued.' : 'Draft saved (no number used).');
+  return savedId;
+}
+
+/* Preview an unsaved invoice exactly as it will look when issued. */
+function openInvoicePreview(st, inv) {
+  const isNew = !inv;
+  const cust = state.customers.find(c => c.id === st.customerId);
+  const willBeNumber = isNew && numberingReady() ? state.settings.next_invoice_number : null;
+  const temp = {
+    invoice_number: inv ? (inv.invoice_number || null) : willBeNumber,
+    customer_id: st.customerId,
+    customer_name: cust ? cust.name : '',
+    issue_date: st.issueDate, due_date: st.dueDate,
+    place_of_supply: st.place,
+    status: 'draft',
+    subtotal: st.sub, cgst: st.cgst, sgst: st.sgst, igst: st.igst, total: st.total,
+    amount_in_words: amountInWords(st.total),
+    notes: st.notes,
+  };
+  openModal(
+    '<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">' +
+      '<div><h2 style="margin:0">Preview — not saved yet</h2>' +
+      '<p class="small muted" style="margin-top:2px">' + (isNew
+        ? (willBeNumber ? 'This will be issued as <b>' + esc(willBeNumber) + '</b> when you save it as issued.' : 'Numbering is not set yet — you can only save this as a draft.')
+        : (temp.invoice_number ? 'Editing invoice ' + esc(temp.invoice_number) + '.' : 'Draft — no number yet.')) + '</p></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn subtle small" id="pBack">Back to edit</button>' +
+        '<button class="btn ghost small" id="pDraft">Save as draft</button>' +
+        '<button class="btn small" id="pIssue">Save &amp; issue</button>' +
+      '</div></div>' +
+    invoiceDocHTML(temp, st.lines, 0, st.total),
+    true);
+  $('#pBack').addEventListener('click', () => { closeModal(); openInvoiceForm(inv ? inv.id : null, st); });
+  $('#pDraft').addEventListener('click', async () => { await saveInvoiceFromState(st, inv, 'draft'); });
+  $('#pIssue').addEventListener('click', async () => {
+    const savedId = await saveInvoiceFromState(st, inv, 'issue');
+    if (savedId) openInvoiceDetail(savedId);
+  });
+}
+
+function openInvoiceForm(invId, prefill) {
   if (!state.customers.length) { toast('Add a customer first — invoices are billed to a customer.'); showView('customers'); return; }
   const inv = invId ? state.invoices.find(i => i.id === invId) : null;
-  const lines = inv ? itemsFor(inv.id) : [{ description: '', hsn_sac: '', qty: 1, rate: 0 }];
+  const lines = prefill ? prefill.lines : (inv ? itemsFor(inv.id) : [{ description: '', hsn_sac: '', qty: 1, rate: 0 }]);
   const isNew = !inv;
-  const taxMode = inv ? (Number(inv.igst) > 0 ? 'inter' : 'intra') : detectTaxMode('');
+  const taxMode = prefill ? prefill.taxMode : (inv ? (Number(inv.igst) > 0 ? 'inter' : 'intra') : detectTaxMode(''));
   openModal(
     '<h2>' + (isNew ? 'New invoice' : 'Edit invoice ' + esc(inv.invoice_number || 'Draft')) + '</h2>' +
     '<p class="sub">' + (isNew
@@ -688,13 +795,13 @@ function openInvoiceForm(invId) {
     '<datalist id="savedItemsList">' + state.savedItems.map(s => '<option value="' + esc(s.name) + '">').join('') + '</datalist>' +
     '<form id="invForm">' +
     '<div class="grid2">' +
-      '<div><label>Customer</label><select id="fCustomer">' + state.customers.map(c => '<option value="' + c.id + '"' + (inv && inv.customer_id === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' +
-      '<div><label>Place of supply (state)</label><input id="fPlace" list="stateList" value="' + esc(inv ? inv.place_of_supply || '' : 'Haryana') + '"><datalist id="stateList">' + Object.values(GST_STATE_CODES).filter((v, i, a) => a.indexOf(v) === i).map(s => '<option value="' + s + '">').join('') + '</datalist></div>' +
+      '<div><label>Customer</label><select id="fCustomer">' + state.customers.map(c => '<option value="' + c.id + '"' + ((prefill ? prefill.customerId : (inv && inv.customer_id)) === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' +
+      '<div><label>Place of supply (state)</label><input id="fPlace" list="stateList" value="' + esc(prefill ? prefill.place : (inv ? inv.place_of_supply || '' : 'Haryana')) + '"><datalist id="stateList">' + Object.values(GST_STATE_CODES).filter((v, i, a) => a.indexOf(v) === i).map(s => '<option value="' + s + '">').join('') + '</datalist></div>' +
     '</div>' +
     '<div class="grid3">' +
-      '<div><label>Issue date</label><input id="fIssue" type="date" value="' + (inv ? inv.issue_date : todayISO()) + '"></div>' +
-      '<div><label>Due date</label><input id="fDue" type="date" value="' + (inv ? inv.due_date || '' : '') + '"></div>' +
-      '<div><label>GST rate %</label><input id="fGstRate" type="number" min="0" max="28" step="0.01" value="' + (inv ? (Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) > 0 ? ((Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)) / Number(inv.subtotal) * 100 || 18) : 0) : (state.settings ? state.settings.default_gst_rate ?? 18 : 18)) + '"></div>' +
+      '<div><label>Issue date</label><input id="fIssue" type="date" value="' + (prefill ? prefill.issueDate : (inv ? inv.issue_date : todayISO())) + '"></div>' +
+      '<div><label>Due date</label><input id="fDue" type="date" value="' + (prefill ? (prefill.dueDate || '') : (inv ? inv.due_date || '' : '')) + '"></div>' +
+      '<div><label>GST rate %</label><input id="fGstRate" type="number" min="0" max="28" step="0.01" value="' + (prefill ? prefill.gstRate : (inv ? (Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) > 0 ? ((Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)) / Number(inv.subtotal) * 100 || 18) : 0) : (state.settings ? state.settings.default_gst_rate ?? 18 : 18))) + '"></div>' +
     '</div>' +
     '<div><label>Tax type</label><select id="fTaxMode"><option value="intra"' + (taxMode === 'intra' ? ' selected' : '') + '>CGST + SGST (same state as Kimaaya)</option><option value="inter"' + (taxMode === 'inter' ? ' selected' : '') + '>IGST (other state)</option></select>' +
     '<p class="small muted" id="taxHint"></p></div>' +
@@ -702,10 +809,11 @@ function openInvoiceForm(invId) {
       lines.map(invoiceLineRow).join('') +
     '</tbody></table></div>' +
     '<div style="margin-top:8px"><button type="button" class="btn subtle small" id="addLineBtn">+ Add item</button></div></div>' +
-    '<div><label>Notes (shown on invoice)</label><textarea id="fNotes" rows="2">' + esc(inv ? inv.notes || '' : '') + '</textarea></div>' +
+    '<div><label>Notes (shown on invoice)</label><textarea id="fNotes" rows="2">' + esc(prefill ? prefill.notes : (inv ? inv.notes || '' : '')) + '</textarea></div>' +
     '<div class="totals" id="invTotals"></div>' +
     '<div class="actions">' +
       '<button type="button" class="btn subtle" id="invCancel">Cancel</button>' +
+      '<button type="button" class="btn ghost" id="invPreview">Preview</button>' +
       (inv && inv.status !== 'draft' ? '<button type="button" class="btn danger" id="invDelete">Delete</button>' : '') +
       '<button type="submit" class="btn ghost" name="saveMode" value="draft">Save as draft</button>' +
       '<button type="submit" class="btn" name="saveMode" value="issue">Save &amp; issue</button>' +
@@ -767,6 +875,31 @@ function openInvoiceForm(invId) {
     const detected = detectTaxMode($('#fPlace').value);
     $('#fTaxMode').value = detected; refreshTaxHint(); calc();
   });
+  function collectFormState() {
+    const t = calc();
+    const formLines = $$('#liBody .li-row').map(r => ({
+      description: r.querySelector('.li-desc').value.trim(),
+      hsn_sac: r.querySelector('.li-hsn').value.trim(),
+      qty: Number(r.querySelector('.li-qty').value) || 0,
+      rate: Number(r.querySelector('.li-rate').value) || 0,
+    })).filter(l => l.description);
+    formLines.forEach(l => l.amount = round2(l.qty * l.rate));
+    return {
+      customerId: $('#fCustomer').value,
+      place: $('#fPlace').value.trim(),
+      issueDate: $('#fIssue').value || todayISO(),
+      dueDate: $('#fDue').value || null,
+      gstRate: Number($('#fGstRate').value) || 0,
+      taxMode: $('#fTaxMode').value,
+      lines: formLines, notes: $('#fNotes').value.trim(),
+      sub: t.sub, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total,
+    };
+  }
+  $('#invPreview').addEventListener('click', () => {
+    const st = collectFormState();
+    if (!st.lines.length) { toast('Add at least one item.'); return; }
+    openInvoicePreview(st, inv);
+  });
   $('#invCancel').addEventListener('click', closeModal);
   const delBtn = $('#invDelete');
   if (delBtn) delBtn.addEventListener('click', async () => {
@@ -780,86 +913,26 @@ function openInvoiceForm(invId) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const mode = e.submitter && e.submitter.value === 'issue' ? 'issue' : 'draft';
-    if (mode === 'issue' && !numberingReady()) {
-      toast('Confirm your last settled invoice number in Settings first — new invoices cannot be issued without it.');
-      return;
-    }
-    const t = calc();
-    const lines = $$('#liBody .li-row').map(r => ({
-      description: r.querySelector('.li-desc').value.trim(),
-      hsn_sac: r.querySelector('.li-hsn').value.trim(),
-      qty: Number(r.querySelector('.li-qty').value) || 0,
-      rate: Number(r.querySelector('.li-rate').value) || 0,
-    })).filter(l => l.description);
-    if (!lines.length) { toast('Add at least one item.'); return; }
-    lines.forEach(l => l.amount = round2(l.qty * l.rate));
-    const custId = $('#fCustomer').value;
-    const cust = state.customers.find(c => c.id === custId);
-    const payload = {
-      customer_id: custId || null,
-      customer_name: cust ? cust.name : '',
-      issue_date: $('#fIssue').value || todayISO(),
-      due_date: $('#fDue').value || null,
-      place_of_supply: $('#fPlace').value.trim(),
-      status: mode === 'issue' ? 'sent' : 'draft',
-      subtotal: t.sub, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total,
-      amount_in_words: amountInWords(t.total),
-      notes: $('#fNotes').value.trim(),
-    };
-    if (isNew && mode === 'issue') payload.invoice_number = state.settings.next_invoice_number;
-    if (inv) payload.invoice_number = inv.invoice_number || null;
-    let savedId = inv ? inv.id : null;
-    if (inv) {
-      const { error } = await sb.from('invoices').update(payload).eq('id', inv.id);
-      if (error) { toast('Could not save: ' + error.message); return; }
-      await sb.from('invoice_items').delete().eq('invoice_id', inv.id);
-    } else {
-      const { data, error } = await sb.from('invoices').insert(payload).select('id').single();
-      if (error) { toast('Could not save: ' + error.message); return; }
-      savedId = data.id;
-    }
-    const { error: liErr } = await sb.from('invoice_items').insert(lines.map(l => ({ ...l, invoice_id: savedId })));
-    if (liErr) { toast('Invoice saved but items failed: ' + liErr.message); }
-    if (mode === 'issue' && isNew) {
-      const next = nextNumberAfter(state.settings.next_invoice_number);
-      await sb.from('app_settings').update({ next_invoice_number: next }).eq('id', 1);
-      state.settings.next_invoice_number = next;
-      updateNextLabel();
-    }
-    await loadAll(); renderAll(); closeModal();
-    toast(mode === 'issue' ? 'Invoice ' + (payload.invoice_number || '') + ' issued.' : 'Draft saved (no number used).');
-    if (mode === 'issue') openInvoiceDetail(savedId);
+    const st = collectFormState();
+    const savedId = await saveInvoiceFromState(st, inv, mode);
+    if (savedId && mode === 'issue') openInvoiceDetail(savedId);
   });
   refreshTaxHint(); calc();
 }
 
 /* ================= Invoices: detail / print ================= */
-function openInvoiceDetail(invId) {
-  const inv = state.invoices.find(i => i.id === invId);
-  if (!inv) return;
-  const lines = itemsFor(inv.id);
-  const paid = paidFor(inv.id), bal = balanceFor(inv);
+function invoiceDocHTML(inv, lines, paid, bal) {
   const s = state.settings || {};
   const cust = state.customers.find(c => c.id === inv.customer_id);
   const mode = Number(inv.igst) > 0 ? 'inter' : 'intra';
-  openModal(
-    '<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">' +
-      '<h2 style="margin:0">' + esc(inv.invoice_number || 'Draft invoice') + ' ' + statusBadge(inv) + '</h2>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-        (bal > 0 && inv.status !== 'draft' ? '<button class="btn small" id="dPay">Record payment</button>' : '') +
-        (inv.status === 'draft' ? '<button class="btn small" id="dIssue">Issue now</button>' : '') +
-        '<button class="btn subtle small" id="dEdit">Edit</button>' +
-        '<button class="btn small" id="dPrint">Print / Save PDF</button>' +
-        '<button class="btn subtle small" id="dClose">Close</button>' +
-      '</div></div>' +
-    '<div class="inv-doc">' +
+  return '<div class="inv-doc">' +
       '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">TAX INVOICE</h1><div class="small muted">Original for recipient</div></div>' +
       '<div class="meta"><b>' + esc(inv.invoice_number || 'DRAFT — not issued') + '</b><br>Issue date: ' + fmtDate(inv.issue_date) + '<br>Due date: ' + fmtDate(inv.due_date) + '<br>Place of supply: ' + esc(inv.place_of_supply || '—') + '</div></div>' +
       '<div class="parties"><div><h4>Billed by</h4><b>' + esc(s.business_name || 'Kimaaya') + '</b><br>' + esc(s.address || '').replace(/\n/g, '<br>') + '<br>' + esc(s.email || '') + ' · ' + esc(s.phone || '') + '<br>GSTIN: ' + esc(s.gstin || '') + '</div>' +
       '<div><h4>Billed to</h4><b>' + esc(inv.customer_name || customerName(inv.customer_id)) + '</b><br>' + (cust ? esc(cust.billing_address || '').replace(/\n/g, '<br>') + '<br>' + esc(cust.email || '') + ' · ' + esc(cust.phone || '') + '<br>' + (cust.gstin ? 'GSTIN: ' + esc(cust.gstin) : '') : '') + '</div></div>' +
-      '<table><thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' +
+      '<div class="tbl"><table><thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' +
       lines.map((l, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(l.description) + '</td><td>' + esc(l.hsn_sac || '—') + '</td><td class="num">' + l.qty + '</td><td class="num">' + inr(l.rate) + '</td><td class="num">' + inr(l.amount) + '</td></tr>').join('') +
-      '</tbody></table>' +
+      '</tbody></table></div>' +
       '<div style="display:flex;justify-content:flex-end;margin-top:14px"><div class="totals">' +
         '<div class="row"><span>Subtotal</span><span>' + inr(inv.subtotal) + '</span></div>' +
         (mode === 'intra'
@@ -872,7 +945,25 @@ function openInvoiceDetail(invId) {
       '<div class="words"><b>Amount in words:</b> ' + esc(inv.amount_in_words || amountInWords(inv.total)) + '</div>' +
       (inv.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(inv.notes) + '</p>' : '') +
       '<div class="foot">' + (s.bank_details ? 'Bank details: ' + esc(s.bank_details) + '<br>' : '') + (s.upi_id ? 'UPI: ' + esc(s.upi_id) + '<br>' : '') + esc(s.website || 'https://www.kimaaya.co') + ' · Small gestures, big connections.</div>' +
-    '</div>',
+    '</div>';
+}
+
+function openInvoiceDetail(invId) {
+  const inv = state.invoices.find(i => i.id === invId);
+  if (!inv) return;
+  const lines = itemsFor(inv.id);
+  const paid = paidFor(inv.id), bal = balanceFor(inv);
+  openModal(
+    '<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">' +
+      '<h2 style="margin:0">' + esc(inv.invoice_number || 'Draft invoice') + ' ' + statusBadge(inv) + '</h2>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        (bal > 0 && inv.status !== 'draft' ? '<button class="btn small" id="dPay">Record payment</button>' : '') +
+        (inv.status === 'draft' ? '<button class="btn small" id="dIssue">Issue now</button>' : '') +
+        '<button class="btn subtle small" id="dEdit">Edit</button>' +
+        '<button class="btn small" id="dPrint">Print / Save PDF</button>' +
+        '<button class="btn subtle small" id="dClose">Close</button>' +
+      '</div></div>' +
+    invoiceDocHTML(inv, lines, paid, bal),
     true);
   $('#dClose').addEventListener('click', closeModal);
   $('#dPrint').addEventListener('click', () => window.print());
