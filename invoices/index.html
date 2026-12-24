@@ -619,7 +619,7 @@ function renderDashboard() {
   const collected = round2(state.payments.reduce((a, p) => a + Number(p.amount), 0));
   const expensesTotal = round2(state.expenses.reduce((a, e) => a + Number(e.amount), 0));
   $('#statOutstanding').textContent = inr(outstanding);
-  $('#statOutstandingSub').textContent = issued.filter(i => balanceFor(i) > 0).length + ' unpaid invoice(s)';
+  $('#statOutstandingSub').textContent = issued.filter(i => i.status !== 'paid' && balanceFor(i) > 0).length + ' unpaid invoice(s)';
   $('#statOverdue').textContent = inr(overdueAmt);
   $('#statOverdueSub').textContent = overdueInvs.length + ' overdue invoice(s)';
   $('#statCollected').textContent = inr(collected);
@@ -1073,7 +1073,7 @@ $('#newItemBtn').addEventListener('click', () => {
 
 /* ================= Financials ================= */
 function renderFinancials() {
-  const open = state.invoices.filter(i => i.status !== 'draft' && balanceFor(i) > 0);
+  const open = state.invoices.filter(i => i.status !== 'draft' && i.status !== 'paid' && balanceFor(i) > 0);
   const buckets = { 'Current (not yet due)': 0, '1–30 days overdue': 0, '31–60 days overdue': 0, '60+ days overdue': 0 };
   const today = todayISO();
   open.forEach(i => {
