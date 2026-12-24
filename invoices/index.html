@@ -96,7 +96,7 @@ tbody tr:hover{background:#FDF9F4}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
 .modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
-.line-items{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.line-items{border:1px solid var(--line);border-radius:10px;overflow-x:auto}
 .line-items table th,.line-items table td{padding:8px}
 .line-items input{padding:7px 9px;font-size:14px}
 .totals{margin-left:auto;width:300px;display:grid;gap:6px;font-size:14px}
@@ -133,6 +133,10 @@ tbody tr:hover{background:#FDF9F4}
   .grid2,.grid3{grid-template-columns:1fr}
   .inv-doc{padding:20px}
   .totals{width:100%}
+  /* tables scroll sideways inside their card instead of overflowing it */
+  #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #itemList, #agingReport, #topCustomers { overflow-x: auto; }
+  th, td.num { white-space: nowrap; }
+  td a { white-space: nowrap; }
 }
 @media print{
   body{background:#fff}
