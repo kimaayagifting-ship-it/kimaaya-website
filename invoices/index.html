@@ -690,7 +690,7 @@ function openInvoiceForm(invId) {
     '<div class="grid3">' +
       '<div><label>Issue date</label><input id="fIssue" type="date" value="' + (inv ? inv.issue_date : todayISO()) + '"></div>' +
       '<div><label>Due date</label><input id="fDue" type="date" value="' + (inv ? inv.due_date || '' : '') + '"></div>' +
-      '<div><label>GST rate %</label><input id="fGstRate" type="number" min="0" max="28" step="0.01" value="' + (inv ? (Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) > 0 ? ((Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)) / Number(inv.subtotal) * 100 || 18) : 18) : (state.settings ? state.settings.default_gst_rate ?? 18 : 18)) + '"></div>' +
+      '<div><label>GST rate %</label><input id="fGstRate" type="number" min="0" max="28" step="0.01" value="' + (inv ? (Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) > 0 ? ((Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)) / Number(inv.subtotal) * 100 || 18) : 0) : (state.settings ? state.settings.default_gst_rate ?? 18 : 18)) + '"></div>' +
     '</div>' +
     '<div><label>Tax type</label><select id="fTaxMode"><option value="intra"' + (taxMode === 'intra' ? ' selected' : '') + '>CGST + SGST (same state as Kimaaya)</option><option value="inter"' + (taxMode === 'inter' ? ' selected' : '') + '>IGST (other state)</option></select>' +
     '<p class="small muted" id="taxHint"></p></div>' +
@@ -976,7 +976,7 @@ function openPaymentForm(prefillInvoiceId) {
     '<form id="payForm" style="display:grid;gap:14px">' +
     '<div><label>Invoice</label><select id="pInvoice">' + unpaid.map(i => '<option value="' + i.id + '"' + (i.id === sel ? ' selected' : '') + '>' + esc((i.invoice_number || 'Draft') + ' — ' + (i.customer_name || '') + ' (balance ' + inr(balanceFor(i)) + ')') + '</option>').join('') + '</select></div>' +
     '<div class="grid2"><div><label>Amount (₹)</label><input id="pAmount" type="number" min="0.01" step="0.01" required value="' + balanceFor(inv) + '"></div>' +
-    '<div><label>Date</label><input id="pDate" type="date" value="' + todayISO() + '"></div></div>' +
+    '<div><label>Date (optional)</label><input id="pDate" type="date" value="' + todayISO() + '"></div></div>' +
     '<div class="grid2"><div><label>Method</label><select id="pMethod"><option>Bank transfer</option><option>UPI</option><option>Cash</option><option>Cheque</option><option>Other</option></select></div>' +
     '<div><label>Notes</label><input id="pNotes" placeholder="Reference, UTR, etc."></div></div>' +
     '<div class="actions"><button type="button" class="btn subtle" id="pCancel">Cancel</button><button type="submit" class="btn">Save payment</button></div></form>');
@@ -995,7 +995,7 @@ function openPaymentForm(prefillInvoiceId) {
     if (amount > balanceFor(target) + 0.001) { toast('Amount is more than the balance due (' + inr(balanceFor(target)) + ').'); return; }
     const { error } = await sb.from('payments').insert({
       invoice_id: invId, amount,
-      payment_date: $('#pDate').value || todayISO(),
+      payment_date: $('#pDate').value || null,
       method: $('#pMethod').value, notes: $('#pNotes').value.trim(),
     });
     if (error) { toast('Could not save: ' + error.message); return; }
