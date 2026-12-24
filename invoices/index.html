@@ -48,6 +48,13 @@ h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
 .nav button.active{background:var(--terra);color:#fff;font-weight:600}
 .side-foot{padding:14px 18px;border-top:1px solid rgba(255,255,255,.12);font-size:12.5px;opacity:.85}
 .side-foot button{background:none;border:1px solid rgba(255,255,255,.35);color:#F3E7DC;border-radius:7px;padding:6px 10px;font-size:12.5px;margin-top:8px}
+.menu-btn{display:none;position:fixed;top:12px;left:12px;z-index:70;background:#33261E;color:#F3E7DC;border:0;border-radius:9px;width:42px;height:42px;font-size:20px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.side-backdrop{position:fixed;inset:0;background:rgba(30,18,8,.45);z-index:55}
+.sidebar .close-btn{display:none;background:none;border:0;color:#F3E7DC;font-size:24px;line-height:1;padding:2px 8px;margin-left:auto;cursor:pointer}
+@media (min-width:901px){
+  body.sidebar-hidden .sidebar{display:none}
+  body.sidebar-hidden .menu-btn{display:block}
+}
 .main{flex:1;min-width:0;padding:26px 28px 90px}
 .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap}
 .view-head p{color:var(--muted);font-size:13.5px}
@@ -122,16 +129,20 @@ tbody tr:hover{background:#FDF9F4}
 /* ---------- Toast / bottom nav ---------- */
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#33261E;color:#fff;padding:11px 18px;border-radius:9px;font-size:14px;z-index:100;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s}
 #toast.show{opacity:1}
-.bottomnav{display:none}
+#printRoot{display:none}
+.sel-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F7EFE8;border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.sel-bar span{font-weight:600;margin-right:auto}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:14px}
+.pager .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
   .grid4{grid-template-columns:1fr 1fr}
-  .sidebar{display:none}
-  .main{padding:18px 14px 96px}
-  .bottomnav{display:flex;position:fixed;left:0;right:0;bottom:0;background:#33261E;z-index:40;padding:6px 4px calc(6px + env(safe-area-inset-bottom));overflow-x:auto}
-  .bottomnav button{flex:1;background:none;border:0;color:#EADCD0;font-size:11.5px;padding:8px 4px;white-space:nowrap}
-  .bottomnav button.active{color:#fff;font-weight:700}
+  .menu-btn{display:block}
+  .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:60;transform:translateX(-105%);transition:transform .25s ease;box-shadow:0 0 40px rgba(0,0,0,.3)}
+  body.nav-open .sidebar{transform:none}
+  .sidebar .close-btn{display:block}
+  .main{padding:64px 14px 24px}
   .grid2,.grid3{grid-template-columns:1fr}
   .login-card{padding:28px 20px}
   .login-card .row2{grid-template-columns:1fr}
@@ -153,9 +164,8 @@ tbody tr:hover{background:#FDF9F4}
   .inv-doc .meta{text-align:left}
   .tbl table{min-width:520px}
   .totals{width:100%}
-  #toast{bottom:84px}
   /* tables scroll sideways inside their card instead of overflowing it */
-  #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #itemList, #agingReport, #topCustomers { overflow-x: auto; }
+  #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #purchaseList, #agingReport, #topCustomers { overflow-x: auto; }
   th, td.num { white-space: nowrap; }
   td a { white-space: nowrap; }
 }
@@ -167,11 +177,15 @@ tbody tr:hover{background:#FDF9F4}
 }
 @media print{
   body{background:#fff}
-  .sidebar,.bottomnav,#toast,.no-print{display:none !important}
+  .sidebar,.menu-btn,.side-backdrop,#toast,.no-print{display:none !important}
   .main{padding:0}
   #appView{display:block}
   .inv-doc{border:0;max-width:none;padding:0}
   .view,.card{margin:0;padding:0;border:0}
+  #printRoot{display:block !important}
+  body.printing #appView, body.printing #loginView{display:none !important}
+  .print-doc{page-break-after:always}
+  .print-doc:last-child{page-break-after:auto}
 }
 </style>
 </head>
@@ -205,10 +219,13 @@ tbody tr:hover{background:#FDF9F4}
 
 <!-- ============ APP ============ -->
 <div id="appView" class="hidden">
-  <aside class="sidebar">
+  <button id="menuBtn" class="menu-btn" type="button" aria-label="Open menu">☰</button>
+  <div id="sideBackdrop" class="side-backdrop hidden"></div>
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
       <img src="logo.jpg" alt="Kimaaya logo">
       <div><b>Kimaaya</b><span>Invoice Creator</span></div>
+      <button id="sideCloseBtn" class="close-btn" type="button" aria-label="Close menu">×</button>
     </div>
     <nav class="nav" id="sideNav">
       <button data-view="dashboard" class="active">Dashboard</button>
@@ -216,7 +233,6 @@ tbody tr:hover{background:#FDF9F4}
       <button data-view="customers">Customers</button>
       <button data-view="payments">Payments</button>
       <button data-view="expenses">Expenses</button>
-      <button data-view="items">Saved items</button>
       <button data-view="financials">Financials</button>
       <button data-view="settings">Settings</button>
     </nav>
@@ -224,6 +240,7 @@ tbody tr:hover{background:#FDF9F4}
       <div id="userEmail" class="small"></div>
       <div class="small" id="nextInvLabel"></div>
       <button id="signOutBtn" type="button">Sign out</button>
+      <button id="collapseBtn" type="button">« Hide menu</button>
     </div>
   </aside>
 
@@ -239,8 +256,9 @@ tbody tr:hover{background:#FDF9F4}
         <div class="stat"><div class="lbl">Net (collected − expenses)</div><div class="val" id="statNet">₹0</div><div class="sub" id="statNetSub"></div></div>
       </div>
       <div class="card">
-        <h2 style="margin-bottom:12px">Recent invoices</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Invoices</h2><button class="btn subtle small" id="viewAllInvoicesBtn" type="button">View all →</button></div>
         <div id="recentInvoices"></div>
+        <div id="dashPager" class="pager"></div>
       </div>
       <div class="card">
         <h2 style="margin-bottom:12px">Recent payments</h2>
@@ -259,6 +277,11 @@ tbody tr:hover{background:#FDF9F4}
       <div class="card"><div class="toolbar" style="margin-bottom:12px">
         <select id="invStatusFilter"><option value="">All statuses</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="partially_paid">Partially paid</option><option value="paid">Paid</option><option value="overdue">Overdue</option></select>
         <input id="invSearch" type="search" placeholder="Search number or customer…" style="min-width:220px">
+      </div><div id="invSelBar" class="sel-bar hidden"><span id="invSelCount"></span>
+        <button class="btn small" id="invDownloadBtn" type="button">Download PDF</button>
+        <button class="btn ghost small" id="invWhatsBtn" type="button">WhatsApp</button>
+        <button class="btn ghost small" id="invEmailBtn" type="button">Email</button>
+        <button class="btn subtle small" id="invClearSelBtn" type="button">Clear</button>
       </div><div id="invoiceList"></div></div>
     </section>
 
@@ -289,17 +312,24 @@ tbody tr:hover{background:#FDF9F4}
     <!-- Expenses -->
     <section class="view hidden" id="view-expenses">
       <div class="view-head"><div><h1>Expenses</h1><p>What the business spends.</p></div>
-        <button class="btn" id="newExpenseBtn" type="button">+ New expense</button>
+        <div class="toolbar">
+          <button class="btn subtle" id="uploadPurchaseBtn" type="button">Upload purchase invoice</button>
+          <input type="file" id="uploadPurchaseFile" accept=".pdf,image/*" class="hidden">
+          <button class="btn" id="newExpenseBtn" type="button">+ New expense</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:12px">Purchase invoices</h2>
+        <p class="sub muted" style="margin-bottom:12px">Supplier invoices you upload — the seller, invoice number, items, amount and GST are captured automatically. Each one is also recorded as an expense below.</p>
+        <div id="purchaseSelBar" class="sel-bar hidden"><span id="purchaseSelCount"></span>
+          <button class="btn small" id="purchaseDownloadBtn" type="button">Download files</button>
+          <button class="btn ghost small" id="purchaseWhatsBtn" type="button">WhatsApp</button>
+          <button class="btn ghost small" id="purchaseEmailBtn" type="button">Email</button>
+          <button class="btn subtle small" id="purchaseClearSelBtn" type="button">Clear</button>
+        </div>
+        <div id="purchaseList"></div>
       </div>
       <div class="card"><div id="expenseList"></div></div>
-    </section>
-
-    <!-- Saved items -->
-    <section class="view hidden" id="view-items">
-      <div class="view-head"><div><h1>Saved items</h1><p>Products and services you reuse on invoices.</p></div>
-        <button class="btn" id="newItemBtn" type="button">+ New item</button>
-      </div>
-      <div class="card"><div id="itemList"></div></div>
     </section>
 
     <!-- Financials -->
@@ -355,22 +385,12 @@ tbody tr:hover{background:#FDF9F4}
       </div>
     </section>
   </main>
-
-  <nav class="bottomnav" id="bottomNav">
-    <button data-view="dashboard" class="active">Dashboard</button>
-    <button data-view="invoices">Invoices</button>
-    <button data-view="customers">Customers</button>
-    <button data-view="payments">Payments</button>
-    <button data-view="expenses">Expenses</button>
-    <button data-view="items">Items</button>
-    <button data-view="financials">Financials</button>
-    <button data-view="settings">Settings</button>
-  </nav>
 </div>
 
 <!-- Modals mount here -->
 <div id="modalRoot"></div>
 <div id="toast"></div>
+<div id="printRoot"></div>
 
 <script>
 /* ================= Config ================= */
@@ -383,6 +403,8 @@ const state = {
   user: null,
   settings: null,          // app_settings row (id = 1)
   customers: [], invoices: [], items: [], payments: [], expenses: [], savedItems: [],
+  purchaseInvoices: [], purchaseItems: [],
+  selectedInvoices: new Set(), selectedPurchases: new Set(), dashPage: 1,
   currentView: 'dashboard',
   editingInvoiceId: null,  // null = new invoice
 };
@@ -498,7 +520,7 @@ $('#signOutBtn').addEventListener('click', async () => {
 
 /* ================= Data loading ================= */
 async function loadAll() {
-  const [s, c, inv, it, pay, exp, si] = await Promise.all([
+  const [s, c, inv, it, pay, exp, si, pi, pii] = await Promise.all([
     sb.from('app_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('customers').select('*').order('name'),
     sb.from('invoices').select('*').order('issue_date', { ascending: false }),
@@ -506,12 +528,14 @@ async function loadAll() {
     sb.from('payments').select('*').order('payment_date', { ascending: false }),
     sb.from('expenses').select('*').order('expense_date', { ascending: false }),
     sb.from('saved_items').select('*').order('name'),
+    sb.from('purchase_invoices').select('*').order('invoice_date', { ascending: false }),
+    sb.from('purchase_invoice_items').select('*'),
   ]);
   if (s.error) { toast('Could not load settings: ' + s.error.message); }
   state.settings = s.data || null;
   state.customers = c.data || []; state.invoices = inv.data || [];
   state.items = it.data || []; state.payments = pay.data || [];
-  state.expenses = exp.data || []; state.savedItems = si.data || [];
+  state.expenses = exp.data || []; state.savedItems = si.data || []; state.purchaseInvoices = pi.data || []; state.purchaseItems = pii.data || [];
 }
 function itemsFor(invoiceId) { return state.items.filter(i => i.invoice_id === invoiceId); }
 function paymentsFor(invoiceId) { return state.payments.filter(p => p.invoice_id === invoiceId); }
@@ -607,11 +631,30 @@ function showView(name) {
   state.currentView = name;
   $$('.view').forEach(v => v.classList.add('hidden'));
   $('#view-' + name).classList.remove('hidden');
-  $$('#sideNav button, #bottomNav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
-  ({ dashboard: renderDashboard, invoices: renderInvoices, customers: renderCustomers, payments: renderPayments, expenses: renderExpenses, items: renderItems, financials: renderFinancials, settings: fillSettingsForm })[name]();
+  $$('#sideNav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  if (window.innerWidth <= 900) closeSidebar();
+  ({ dashboard: renderDashboard, invoices: renderInvoices, customers: renderCustomers, payments: renderPayments, expenses: renderExpenses, financials: renderFinancials, settings: fillSettingsForm })[name]();
 }
-$$('#sideNav button, #bottomNav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
-function renderAll() { renderDashboard(); renderInvoices(); renderCustomers(); renderPayments(); renderExpenses(); renderItems(); renderFinancials(); fillSettingsForm(); }
+$$('#sideNav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('#viewAllInvoicesBtn').addEventListener('click', () => showView('invoices'));
+/* Collapsible left menu: slide-in drawer on phones, hideable on desktop. */
+function syncBackdrop() { $('#sideBackdrop').classList.toggle('hidden', !document.body.classList.contains('nav-open')); }
+function closeSidebar() { document.body.classList.remove('nav-open'); syncBackdrop(); }
+$('#menuBtn').addEventListener('click', () => {
+  if (window.innerWidth <= 900) { document.body.classList.toggle('nav-open'); syncBackdrop(); }
+  else {
+    document.body.classList.toggle('sidebar-hidden');
+    try { localStorage.setItem('kimaaya_sidebar', document.body.classList.contains('sidebar-hidden') ? 'hidden' : 'shown'); } catch (e) {}
+  }
+});
+$('#sideCloseBtn').addEventListener('click', closeSidebar);
+$('#sideBackdrop').addEventListener('click', closeSidebar);
+$('#collapseBtn').addEventListener('click', () => {
+  document.body.classList.add('sidebar-hidden');
+  try { localStorage.setItem('kimaaya_sidebar', 'hidden'); } catch (e) {}
+});
+try { if (window.innerWidth > 900 && localStorage.getItem('kimaaya_sidebar') === 'hidden') document.body.classList.add('sidebar-hidden'); } catch (e) {}
+function renderAll() { renderDashboard(); renderInvoices(); renderCustomers(); renderPayments(); renderExpenses(); renderFinancials(); fillSettingsForm(); }
 
 
 /* ================= GST ================= */
@@ -637,6 +680,23 @@ function openModal(html, wide) {
 }
 function closeModal() { $('#modalRoot').innerHTML = ''; }
 
+/* ================= Invoice sequence =================
+   Invoices list in number order: tax invoices first by number,
+   then debit notes, credit notes, proformas; drafts last. */
+function invSeqKey(inv) {
+  const n = String(inv.invoice_number || '').trim();
+  const num = (n.match(/(\d+)$/) || [])[1];
+  if (!num) return [9, 0, inv.issue_date || ''];
+  const kind = /\/DN\//.test(n) ? 1 : /\/CN\//.test(n) ? 2 : /\/PI\//.test(n) ? 3 : 0;
+  return [kind, parseInt(num, 10), inv.issue_date || ''];
+}
+function invSeqCompare(a, b) {
+  const ka = invSeqKey(a), kb = invSeqKey(b);
+  if (ka[0] !== kb[0]) return ka[0] - kb[0];
+  if (ka[1] !== kb[1]) return ka[1] - kb[1];
+  return String(kb[2] || '').localeCompare(String(ka[2] || ''));
+}
+
 /* ================= Dashboard ================= */
 function renderDashboard() {
   const notice = $('#numberingNotice');
@@ -660,10 +720,18 @@ function renderDashboard() {
   $('#statCollectedSub').textContent = state.payments.length + ' payment(s) received';
   $('#statNet').textContent = inr(collected - expensesTotal);
   $('#statNetSub').textContent = 'Expenses so far: ' + inr(expensesTotal);
-  const recent = [...state.invoices].slice(0, 5);
-  $('#recentInvoices').innerHTML = recent.length ? '<table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead><tbody>' +
-    recent.map(i => '<tr><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td></tr>').join('') + '</tbody></table>'
+  const seq = [...state.invoices].sort(invSeqCompare);
+  const perPage = 10, pages = Math.max(1, Math.ceil(seq.length / perPage));
+  if (state.dashPage > pages) state.dashPage = pages;
+  const page = seq.slice((state.dashPage - 1) * perPage, state.dashPage * perPage);
+  $('#recentInvoices').innerHTML = page.length ? '<table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead><tbody>' +
+    page.map(i => '<tr><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No invoices yet. Create your first invoice from the Invoices tab.</div>';
+  $('#dashPager').innerHTML = seq.length > perPage
+    ? '<button class="btn subtle small" id="dashPrev" type="button"' + (state.dashPage <= 1 ? ' disabled' : '') + '>‹ Prev</button><span>Page ' + state.dashPage + ' of ' + pages + '</span><button class="btn subtle small" id="dashNext" type="button"' + (state.dashPage >= pages ? ' disabled' : '') + '>Next ›</button>'
+    : (seq.length ? '<span class="muted">' + seq.length + ' invoice(s)</span>' : '');
+  const dp = $('#dashPrev'); if (dp) dp.addEventListener('click', () => { state.dashPage--; renderDashboard(); });
+  const dn = $('#dashNext'); if (dn) dn.addEventListener('click', () => { state.dashPage++; renderDashboard(); });
   const rp = [...state.payments].slice(0, 5);
   $('#recentPayments').innerHTML = rp.length ? '<table><thead><tr><th>Date</th><th>Invoice</th><th>Method</th><th class="num">Amount</th></tr></thead><tbody>' +
     rp.map(p => { const inv = state.invoices.find(x => x.id === p.invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(inv ? (inv.invoice_number || 'Draft') : '—') + '</td><td>' + esc(p.method || '—') + '</td><td class="num">' + inr(p.amount) + '</td></tr>'; }).join('') + '</tbody></table>'
@@ -675,14 +743,45 @@ function renderDashboard() {
 function renderInvoices() {
   const f = ($('#invStatusFilter').value || '').toLowerCase();
   const q = ($('#invSearch').value || '').toLowerCase();
-  let list = [...state.invoices];
+  let list = [...state.invoices].sort(invSeqCompare);
   if (f) list = list.filter(i => displayStatus(i) === f);
   if (q) list = list.filter(i => (i.invoice_number || '').toLowerCase().includes(q) || (i.customer_name || customerName(i.customer_id) || '').toLowerCase().includes(q));
-  $('#invoiceList').innerHTML = list.length ? '<table><thead><tr><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th><th></th></tr></thead><tbody>' +
-    list.map(i => '<tr><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
+  const allChecked = list.length > 0 && list.every(i => state.selectedInvoices.has(i.id));
+  $('#invoiceList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="invSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th><th></th></tr></thead><tbody>' +
+    list.map(i => '<tr><td><input type="checkbox" class="inv-sel" data-id="' + i.id + '"' + (state.selectedInvoices.has(i.id) ? ' checked' : '') + ' aria-label="Select invoice"></td><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No invoices match. Create your first invoice to get started.</div>';
   $$('#invoiceList [data-inv], #invoiceList [data-view-inv]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); openInvoiceDetail(el.dataset.inv || el.dataset.viewInv); }));
+  const selAll = $('#invSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(i => { if (selAll.checked) state.selectedInvoices.add(i.id); else state.selectedInvoices.delete(i.id); }); renderInvoices(); });
+  $$('#invoiceList .inv-sel').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) state.selectedInvoices.add(cb.dataset.id); else state.selectedInvoices.delete(cb.dataset.id); updateInvSelBar(); syncInvSelBoxes(); }));
+  updateInvSelBar();
 }
+function syncInvSelBoxes() {
+  const all = $('#invSelAll'); if (!all) return;
+  const boxes = $$('#invoiceList .inv-sel');
+  all.checked = boxes.length > 0 && boxes.every(b => b.checked);
+}
+function updateInvSelBar() {
+  const n = state.selectedInvoices.size;
+  $('#invSelBar').classList.toggle('hidden', n === 0);
+  $('#invSelCount').textContent = n + ' selected';
+}
+function selectedInvoiceSummary() {
+  const list = [...state.invoices].sort(invSeqCompare).filter(i => state.selectedInvoices.has(i.id));
+  const lines = list.map(i => '• ' + (i.invoice_number || 'Draft') + ' — ' + (i.customer_name || customerName(i.customer_id)) + ' — ' + inr(i.total) + ' (' + STATUS_LABEL[displayStatus(i)] + ')');
+  const total = round2(list.reduce((a, i) => a + Number(i.total), 0));
+  return { list, text: 'Kimaaya invoices (' + list.length + '):\n' + lines.join('\n') + '\nTotal: ' + inr(total) };
+}
+$('#invDownloadBtn').addEventListener('click', () => {
+  const list = [...state.invoices].sort(invSeqCompare).filter(i => state.selectedInvoices.has(i.id));
+  if (!list.length) return;
+  $('#printRoot').innerHTML = list.map(inv => '<div class="print-doc">' + invoiceDocHTML(inv, itemsFor(inv.id), paidFor(inv.id), balanceFor(inv)) + '</div>').join('');
+  document.body.classList.add('printing');
+  window.print();
+});
+window.addEventListener('afterprint', () => { document.body.classList.remove('printing'); $('#printRoot').innerHTML = ''; });
+$('#invWhatsBtn').addEventListener('click', () => { const s = selectedInvoiceSummary(); if (!s.list.length) return; window.open('https://wa.me/?text=' + encodeURIComponent(s.text), '_blank'); });
+$('#invEmailBtn').addEventListener('click', () => { const s = selectedInvoiceSummary(); if (!s.list.length) return; window.location.href = 'mailto:?subject=' + encodeURIComponent('Kimaaya invoices (' + s.list.length + ')') + '&body=' + encodeURIComponent(s.text); });
+$('#invClearSelBtn').addEventListener('click', () => { state.selectedInvoices.clear(); renderInvoices(); });
 $('#invStatusFilter').addEventListener('change', renderInvoices);
 $('#invSearch').addEventListener('input', renderInvoices);
 $('#newInvoiceBtn').addEventListener('click', () => openInvoiceForm(null));
@@ -1122,6 +1221,7 @@ function renderExpenses() {
     if (error) { toast('Could not delete: ' + error.message); return; }
     await loadAll(); renderAll(); toast('Expense deleted.');
   }));
+  renderPurchases();
 }
 $('#newExpenseBtn').addEventListener('click', () => {
   openModal('<h2>New expense</h2><p class="sub">Record what the business spends.</p>' +
@@ -1143,36 +1243,192 @@ $('#newExpenseBtn').addEventListener('click', () => {
   });
 });
 
-/* ================= Saved items ================= */
-function renderItems() {
-  $('#itemList').innerHTML = state.savedItems.length ? '<table><thead><tr><th>Item</th><th>Description</th><th>HSN/SAC</th><th class="num">Rate</th><th></th></tr></thead><tbody>' +
-    state.savedItems.map(s => '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.description || '—') + '</td><td>' + esc(s.hsn_sac || '—') + '</td><td class="num">' + inr(s.rate) + '</td><td class="num"><button class="btn subtle small" data-del-item="' + s.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
-    : '<div class="empty">No saved items yet. Save the products and services you invoice often.</div>';
-  $$('#itemList [data-del-item]').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm('Delete this saved item?')) return;
-    const { error } = await sb.from('saved_items').delete().eq('id', b.dataset.delItem);
+/* ================= Purchase invoices ================= */
+function purchaseItemsFor(id) { return state.purchaseItems.filter(i => i.purchase_invoice_id === id); }
+function renderPurchases() {
+  const list = [...state.purchaseInvoices].sort((a, b) => String(b.invoice_date || b.created_at || '').localeCompare(String(a.invoice_date || a.created_at || '')));
+  const allChecked = list.length > 0 && list.every(p => state.selectedPurchases.has(p.id));
+  $('#purchaseList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="purSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Seller</th><th>Date</th><th class="num">GST</th><th class="num">Total</th><th></th></tr></thead><tbody>' +
+    list.map(p => '<tr><td><input type="checkbox" class="pur-sel" data-id="' + p.id + '"' + (state.selectedPurchases.has(p.id) ? ' checked' : '') + ' aria-label="Select purchase invoice"></td><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.gst_amount) + '</td><td class="num">' + inr(p.total) + '</td><td class="num"><button class="btn subtle small" data-view-pur="' + p.id + '">View</button> <button class="btn subtle small" data-del-pur="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
+    : '<div class="empty">No purchase invoices yet. Upload a supplier invoice and its details will be captured here.</div>';
+  const selAll = $('#purSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(p => { if (selAll.checked) state.selectedPurchases.add(p.id); else state.selectedPurchases.delete(p.id); }); renderPurchases(); });
+  $$('#purchaseList .pur-sel').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) state.selectedPurchases.add(cb.dataset.id); else state.selectedPurchases.delete(cb.dataset.id); updatePurchaseSelBar(); syncPurSelBoxes(); }));
+  $$('#purchaseList [data-view-pur]').forEach(b => b.addEventListener('click', () => openPurchaseDetail(b.dataset.viewPur)));
+  $$('#purchaseList [data-del-pur]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Delete this purchase invoice? The linked expense stays.')) return;
+    const p = state.purchaseInvoices.find(x => x.id === b.dataset.delPur);
+    const { error } = await sb.from('purchase_invoices').delete().eq('id', b.dataset.delPur);
     if (error) { toast('Could not delete: ' + error.message); return; }
-    await loadAll(); renderAll(); toast('Item deleted.');
+    if (p && p.file_path) { await sb.storage.from('purchase-invoices').remove([p.file_path]); }
+    await loadAll(); renderAll(); toast('Purchase invoice deleted.');
   }));
+  updatePurchaseSelBar();
 }
-$('#newItemBtn').addEventListener('click', () => {
-  openModal('<h2>New saved item</h2><p class="sub">Reusable on invoice lines — pick it from the description list.</p>' +
-    '<form id="itemForm" style="display:grid;gap:14px">' +
-    '<div><label>Name</label><input id="iName" required></div>' +
-    '<div><label>Description</label><textarea id="iDesc" rows="2"></textarea></div>' +
-    '<div class="grid2"><div><label>HSN/SAC</label><input id="iHsn"></div>' +
-    '<div><label>Rate (₹)</label><input id="iRate" type="number" min="0" step="0.01" value="0"></div></div>' +
-    '<div class="actions"><button type="button" class="btn subtle" id="iCancel">Cancel</button><button type="submit" class="btn">Save item</button></div></form>');
-  $('#iCancel').addEventListener('click', closeModal);
-  $('#itemForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const { error } = await sb.from('saved_items').insert({
-      name: $('#iName').value.trim(), description: $('#iDesc').value.trim(),
-      hsn_sac: $('#iHsn').value.trim(), rate: round2(Number($('#iRate').value)),
-    });
-    if (error) { toast('Could not save: ' + error.message); return; }
-    await loadAll(); renderAll(); closeModal(); toast('Item saved.');
+function syncPurSelBoxes() {
+  const all = $('#purSelAll'); if (!all) return;
+  const boxes = $$('#purchaseList .pur-sel');
+  all.checked = boxes.length > 0 && boxes.every(b => b.checked);
+}
+function updatePurchaseSelBar() {
+  const n = state.selectedPurchases.size;
+  $('#purchaseSelBar').classList.toggle('hidden', n === 0);
+  $('#purchaseSelCount').textContent = n + ' selected';
+}
+function selectedPurchaseSummary() {
+  const list = state.purchaseInvoices.filter(p => state.selectedPurchases.has(p.id));
+  const lines = list.map(p => '• ' + (p.invoice_number || '—') + ' — ' + (p.seller_name || '—') + ' — ' + inr(p.total));
+  const total = round2(list.reduce((a, p) => a + Number(p.total), 0));
+  return { list, text: 'Kimaaya purchase invoices (' + list.length + '):\n' + lines.join('\n') + '\nTotal: ' + inr(total) };
+}
+$('#purchaseDownloadBtn').addEventListener('click', async () => {
+  const list = state.purchaseInvoices.filter(p => state.selectedPurchases.has(p.id) && p.file_path);
+  if (!list.length) { toast('No uploaded files for the selected invoices.'); return; }
+  for (const p of list) {
+    const { data } = await sb.storage.from('purchase-invoices').createSignedUrl(p.file_path, 3600);
+    if (data && data.signedUrl) { window.open(data.signedUrl, '_blank'); await new Promise(r => setTimeout(r, 600)); }
+  }
+  toast(list.length + ' file(s) opened — save each from its tab.');
+});
+$('#purchaseWhatsBtn').addEventListener('click', () => { const s = selectedPurchaseSummary(); if (!s.list.length) return; window.open('https://wa.me/?text=' + encodeURIComponent(s.text), '_blank'); });
+$('#purchaseEmailBtn').addEventListener('click', () => { const s = selectedPurchaseSummary(); if (!s.list.length) return; window.location.href = 'mailto:?subject=' + encodeURIComponent('Kimaaya purchase invoices (' + s.list.length + ')') + '&body=' + encodeURIComponent(s.text); });
+$('#purchaseClearSelBtn').addEventListener('click', () => { state.selectedPurchases.clear(); renderPurchases(); });
+function openPurchaseDetail(id) {
+  const p = state.purchaseInvoices.find(x => x.id === id); if (!p) return;
+  const items = purchaseItemsFor(id);
+  openModal('<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h2 style="margin:0">Purchase invoice</h2><button class="btn subtle small" id="purClose">Close</button></div>' +
+    '<dl class="kv"><dt>Seller</dt><dd>' + esc(p.seller_name || '—') + '</dd><dt>Seller GSTIN</dt><dd>' + esc(p.seller_gstin || '—') + '</dd><dt>Invoice number</dt><dd>' + esc(p.invoice_number || '—') + '</dd><dt>Invoice date</dt><dd>' + fmtDate(p.invoice_date) + '</dd><dt>File</dt><dd>' + esc(p.file_name || '—') + '</dd></dl>' +
+    (items.length ? '<table style="margin-top:14px"><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' + items.map(i => '<tr><td>' + esc(i.description) + '</td><td class="num">' + i.qty + '</td><td class="num">' + inr(i.rate) + '</td><td class="num">' + inr(i.amount) + '</td></tr>').join('') + '</tbody></table>' : '') +
+    '<div style="display:flex;justify-content:flex-end;margin-top:14px"><div class="totals"><div class="row"><span>Taxable value</span><span>' + inr(p.subtotal) + '</span></div><div class="row"><span>GST</span><span>' + inr(p.gst_amount) + '</span></div><div class="row grand"><span>Total</span><span>' + inr(p.total) + '</span></div></div></div>' +
+    (p.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(p.notes) + '</p>' : '') +
+    (p.file_path ? '<div style="margin-top:16px"><button class="btn ghost small" id="purDownload">Download original file</button></div>' : ''), true);
+  $('#purClose').addEventListener('click', closeModal);
+  const dl = $('#purDownload'); if (dl) dl.addEventListener('click', async () => {
+    const { data } = await sb.storage.from('purchase-invoices').createSignedUrl(p.file_path, 3600);
+    if (data && data.signedUrl) window.open(data.signedUrl, '_blank');
   });
+}
+/* ---- Upload + auto-capture ---- */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector('script[src="' + src + '"]')) return resolve();
+    const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Could not load ' + src)); document.head.appendChild(s);
+  });
+}
+function normaliseDate(s) {
+  const m = String(s || '').trim().match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
+  if (!m) return '';
+  let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+  return y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+}
+async function extractPurchaseText(file) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    const pdfjsLib = window.pdfjsLib;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let text = '';
+    for (let pg = 1; pg <= pdf.numPages; pg++) {
+      const page = await pdf.getPage(pg);
+      const tc = await page.getTextContent();
+      text += tc.items.map(it => it.str).join(' ') + '\n';
+    }
+    return text;
+  }
+  await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  toast('Reading the invoice image — this can take a few seconds…');
+  const res = await window.Tesseract.recognize(file, 'eng');
+  return res.data.text || '';
+}
+function parsePurchaseText(text) {
+  const t = String(text || '');
+  const num = s => { const v = parseFloat(String(s || '').replace(/,/g, '')); return isNaN(v) ? 0 : round2(v); };
+  const out = { seller: '', gstin: '', number: '', date: '', subtotal: 0, gst: 0, total: 0, items: [] };
+  const gstins = [...t.matchAll(/\b\d{2}[A-Z]{5}\d{4}[A-Z]\dZ\d\b/g)].map(m => m[0]);
+  out.gstin = gstins.find(g => g !== '05CCRPB5618J1ZG') || gstins[0] || '';
+  if (out.gstin) {
+    const before = t.slice(0, t.indexOf(out.gstin)).split('\n').map(s => s.trim()).filter(Boolean);
+    out.seller = (before[before.length - 1] || '').replace(/^(seller|supplier|from|billed by)[:\s]*/i, '').slice(0, 120);
+  }
+  const numM = t.match(/invoice\s*(?:no\.?|number|#)?\s*[:#]?\s*([A-Z0-9\-\/]*\d[A-Z0-9\-\/]{1,29})/i);
+  if (numM && !/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}$/.test(numM[1])) out.number = numM[1];
+  const dateM = t.match(/(?:invoice\s*date|date)\s*[:#]?\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})/i) || t.match(/(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{4})/);
+  if (dateM) out.date = normaliseDate(dateM[1]);
+  const totalM = [...t.matchAll(/(?:grand\s*total|total\s*(?:amount)?|amount\s*payable|net\s*amount|balance\s*due)\s*[:₹Rs.\s]*([\d,]+\.\d{2})/gi)].pop();
+  if (totalM) out.total = num(totalM[1]);
+  let gst = 0;
+  [...t.matchAll(/(?:CGST|SGST|IGST)[^0-9]{0,20}([\d,]+\.\d{2})/gi)].forEach(m => { gst += num(m[1]); });
+  out.gst = round2(gst);
+  if (out.total && out.gst) out.subtotal = round2(out.total - out.gst);
+  t.split('\n').forEach(line => {
+    const m = line.trim().match(/^(.+?)\s+(\d+(?:\.\d+)?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$/);
+    if (m && !/total|subtotal|tax|amount|balance|discount/i.test(m[1])) {
+      out.items.push({ description: m[1].trim().slice(0, 120), qty: Number(m[2]), rate: num(m[3]), amount: num(m[4]) });
+    }
+  });
+  out.items = out.items.slice(0, 20);
+  return out;
+}
+function openPurchaseReview(file, p) {
+  openModal('<h2>Check the captured details</h2><p class="sub">Read from “' + esc(file.name) + '”. Correct anything that was misread, then save.</p>' +
+    '<form id="purForm" style="display:grid;gap:14px">' +
+    '<div class="grid2"><div><label>Seller</label><input id="puSeller" value="' + esc(p.seller) + '"></div>' +
+    '<div><label>Seller GSTIN</label><input id="puGstin" value="' + esc(p.gstin) + '"></div></div>' +
+    '<div class="grid3"><div><label>Invoice number</label><input id="puNumber" value="' + esc(p.number) + '"></div>' +
+    '<div><label>Invoice date</label><input id="puDate" type="date" value="' + esc(p.date) + '"></div>' +
+    '<div><label>Total (₹)</label><input id="puTotal" type="number" min="0" step="0.01" value="' + (p.total || '') + '"></div></div>' +
+    '<div class="grid2"><div><label>Taxable value (₹)</label><input id="puSub" type="number" min="0" step="0.01" value="' + (p.subtotal || '') + '"></div>' +
+    '<div><label>GST (₹)</label><input id="puGst" type="number" min="0" step="0.01" value="' + (p.gst || '') + '"></div></div>' +
+    '<div><label>Items (one per line: description | qty | rate | amount)</label><textarea id="puItems" rows="4">' + esc(p.items.map(i => i.description + ' | ' + i.qty + ' | ' + i.rate + ' | ' + i.amount).join('\n')) + '</textarea></div>' +
+    '<div><label>Notes</label><textarea id="puNotes" rows="2"></textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="puCancel">Cancel</button><button type="submit" class="btn">Save purchase invoice</button></div></form>');
+  $('#puCancel').addEventListener('click', closeModal);
+  $('#purForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const total = round2(Number($('#puTotal').value) || 0);
+    const gst = round2(Number($('#puGst').value) || 0);
+    const sub = round2(Number($('#puSub').value) || 0) || round2(total - gst);
+    const items = $('#puItems').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+      const parts = l.split('|').map(s => s.trim());
+      const qty = Number(parts[1]) || 1, rate = Number(parts[2]) || 0;
+      return { description: parts[0], qty, rate, amount: round2(Number(parts[3]) || qty * rate) };
+    }).filter(i => i.description);
+    const { data, error } = await sb.from('purchase_invoices').insert({
+      invoice_number: $('#puNumber').value.trim() || null,
+      seller_name: $('#puSeller').value.trim(),
+      seller_gstin: $('#puGstin').value.trim(),
+      invoice_date: $('#puDate').value || null,
+      subtotal: sub, gst_amount: gst, total,
+      file_name: file.name, notes: $('#puNotes').value.trim(),
+    }).select('id').single();
+    if (error) { toast('Could not save: ' + error.message); return; }
+    const pid = data.id;
+    if (items.length) { await sb.from('purchase_invoice_items').insert(items.map(i => ({ ...i, purchase_invoice_id: pid }))); }
+    let fileStored = true;
+    const path = pid + '/' + file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+    const up = await sb.storage.from('purchase-invoices').upload(path, file, { upsert: true });
+    if (up.error) { fileStored = false; }
+    else { await sb.from('purchase_invoices').update({ file_path: path }).eq('id', pid); }
+    await sb.from('expenses').insert({
+      description: 'Purchase invoice ' + ($('#puNumber').value.trim() || '') + ' — ' + $('#puSeller').value.trim(),
+      category: 'Purchase invoice',
+      amount: total,
+      expense_date: $('#puDate').value || todayISO(),
+    });
+    await loadAll(); renderAll(); closeModal();
+    toast(fileStored ? 'Purchase invoice saved.' : 'Purchase invoice saved, but the file was not stored — check the upload and try again.');
+  });
+}
+$('#uploadPurchaseBtn').addEventListener('click', () => $('#uploadPurchaseFile').click());
+$('#uploadPurchaseFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  toast('Reading ' + file.name + '…');
+  try {
+    const text = await extractPurchaseText(file);
+    openPurchaseReview(file, parsePurchaseText(text));
+  } catch (err) {
+    toast('Could not read that file: ' + (err && err.message ? err.message : 'try a clearer photo or PDF.'));
+  }
 });
 
 /* ================= Financials ================= */
