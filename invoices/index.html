@@ -980,7 +980,25 @@ function openInvoiceForm(invId, prefill) {
   const lines = prefill ? prefill.lines : (inv ? itemsFor(inv.id) : [{ description: '', hsn_sac: '', qty: 1, rate: 0 }]);
   const isNew = !inv;
   const formDocType = prefill ? prefill.docType : (inv ? docTypeOf(inv) : 'tax');
-  let notesTouched = !!(prefill || inv);
+  /* The default note for each type. Notes stay auto-managed while they still
+     hold an auto-generated default (any type's default, empty, or a bare
+     "Against ..." line from the original-invoice picker). Once the user types
+     their own text, switching type leaves the notes alone. This replaces the
+     old notesTouched flag, which wrongly locked the notes after a
+     preview → back-to-edit — the kacha note then stuck to every type. */
+  function defaultNotesFor(type) {
+    return type === 'tax' ? defaultTerms()
+      : type === 'proforma' ? 'Proforma Invoice — not a tax invoice. Prices and GST shown are estimates. Valid for 30 days.'
+      : type === 'kacha' ? 'Kacha bill — not a tax invoice. No GST charged.'
+      : '';
+  }
+  function isAutoNotes(text) {
+    const t = (text || '').trim();
+    if (!t) return true;
+    if (Object.keys(DOC_TYPES).some(k => t === defaultNotesFor(k))) return true;
+    if (/^Against Tax Invoice \S+ dated .+\.$/.test(t)) return true;
+    return false;
+  }
   const taxMode = prefill ? prefill.taxMode : (inv ? (Number(inv.igst) !== 0 ? 'inter' : 'intra') : detectTaxMode(''));
   const againstId = prefill ? prefill.originalInvoiceId : (inv ? inv.original_invoice_id : null);
   const taxInvOptions = state.invoices.filter(i => i.status !== 'draft' && docTypeOf(i) === 'tax').sort(invSeqCompare).map(i => '<option value="' + i.id + '"' + (againstId === i.id ? ' selected' : '') + '>' + esc(i.invoice_number) + ' — ' + esc(i.customer_name || '') + ' — ' + fmtDate(i.issue_date) + '</option>').join('');
@@ -1098,16 +1116,10 @@ function openInvoiceForm(invId, prefill) {
     $('#fGstRate').disabled = (type === 'kacha');
     if (type === 'kacha') $('#fGstRate').value = 0;
     $('#taxTypeWrap').classList.toggle('hidden', type === 'kacha');
-    if (isNew && !notesTouched) {
-      $('#fNotes').value = type === 'tax' ? defaultTerms()
-        : type === 'proforma' ? 'Proforma Invoice — not a tax invoice. Prices and GST shown are estimates. Valid for 30 days.'
-        : type === 'kacha' ? 'Kacha bill — not a tax invoice. No GST charged.'
-        : '';
-    }
+    if (isNew && isAutoNotes($('#fNotes').value)) $('#fNotes').value = defaultNotesFor(type);
     calc();
   }
   $('#fDocType').addEventListener('change', refreshDocType);
-  $('#fNotes').addEventListener('input', () => { notesTouched = true; });
   $('#fAgainst').addEventListener('change', () => {
     const orig = state.invoices.find(i => i.id === $('#fAgainst').value);
     if (!orig) return;
@@ -1120,7 +1132,6 @@ function openInvoiceForm(invId, prefill) {
     const line = 'Against Tax Invoice ' + orig.invoice_number + ' dated ' + fmtDate(orig.issue_date) + '.';
     const cur = $('#fNotes').value;
     if (!cur.includes(line)) $('#fNotes').value = cur ? line + '\n' + cur : line;
-    notesTouched = true;
     refreshTaxHint(); calc();
   });
   function collectFormState() {
