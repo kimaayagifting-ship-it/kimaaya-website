@@ -780,8 +780,10 @@ function renderDashboard() {
     notice.innerHTML = '<div class="notice warn"><b>Invoice numbering is not set yet.</b> New invoices cannot be issued until you confirm your last settled invoice number in <a href="#" id="goNumbering">Settings → Invoice numbering</a>. Drafts are fine — they do not use a number.</div>';
     const link = $('#goNumbering'); if (link) link.addEventListener('click', e => { e.preventDefault(); showView('settings'); });
   } else {
-    const nexts = Object.keys(DOC_TYPES).map(t => DOC_TYPES[t].label + ': <b>' + esc(nextDocNumber(t) || '—') + '</b>').join(' · ');
-    notice.innerHTML = '<div class="notice">Next numbers — ' + nexts + ' <span class="muted">(tax continues from last settled ' + esc(state.settings.last_settled_invoice_number || '—') + ')</span></div>';
+    /* No next-numbers display on the dashboard (removed 25 Dec 2026 at the
+       user's request). Numbers are still assigned automatically in the
+       new-document form, per type. */
+    notice.innerHTML = '';
   }
   const issued = state.invoices.filter(i => i.status !== 'draft' && isPostingDoc(i));
   const outstanding = round2(issued.reduce((a, i) => a + balanceFor(i), 0));
