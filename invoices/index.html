@@ -460,7 +460,7 @@ function numToWords(num) {
   if (num) out.push(three(num));
   return out.join(' ');
 }
-const amountInWords = total => 'Rupees ' + numToWords(total) + ' Only';
+const amountInWords = total => total < 0 ? 'Rupees ' + numToWords(-total) + ' Only (Credit)' : 'Rupees ' + numToWords(total) + ' Only';
 
 /* ================= Invoice numbering =================
    Rules: numbering continues from the last settled invoice, no gaps,
@@ -478,6 +478,70 @@ function nextNumberAfter(last) {
 }
 function numberingReady() {
   return !!(state.settings && state.settings.next_invoice_number);
+}
+
+/* ================= Document types =================
+   Five document types, each with its own series and GST ruleset
+   (from the proforma-vs-tax-invoice research, 25 Dec 2026):
+   - Tax Invoice: statutory (Sec. 31, Rule 46). Consecutive number,
+     max 16 chars, unique per FY, restarts 1 April. GST charged,
+     reported in GSTR-1, buyer claims ITC. Number from Settings.
+   - Proforma Invoice: NOT a GST document. A priced quote/estimate:
+     no GST liability, no ITC, never in GSTR-1 or the books. Own
+     series, kept out of the tax series. No legal number rule.
+   - Credit Note: own consecutive series, max 16 chars, unique per FY
+     (Rule 53). Must quote the original invoice number + date.
+     Reduces the amount — stored total is negative.
+   - Debit Note: same series rules as credit notes (Rule 53).
+     Must quote the original invoice. Increases the amount.
+   - Kacha Bill: informal bill, not a tax invoice. No GST charged,
+     no ITC, never in GSTR-1 or the books. Own series, no legal rule.
+   The settled DN/001 and CN/001 (KM/DN/2026-27/001, KM/CN/2026-27/001)
+   are 17 characters — one over the Rule 53 limit — so new credit/debit
+   notes use the short FY format (KM/CN/26-27/002, KM/DN/26-27/002).
+   The settled ones stay as they are; only new notes use the new format.
+   Proformas and kacha bills are non-posting: they never count in
+   billed / collected / outstanding / GST totals. */
+const DOC_TYPES = {
+  tax: { label: 'Tax Invoice', title: 'TAX INVOICE', gst: true, posting: true, needsOriginal: false,
+    rule: 'Statutory GST document (Sec. 31, Rule 46). Consecutive number, max 16 characters, unique for the financial year. GST charged, reported in GSTR-1, buyer claims ITC.' },
+  proforma: { label: 'Proforma Invoice', title: 'PROFORMA INVOICE', prefix: 'KM/PI/2026-27/', gst: 'estimate', posting: false, needsOriginal: false,
+    rule: 'Not a GST document — a priced quote before the sale. No GST liability, no ITC, never in GSTR-1 or the books. Number stays in its own series, out of the tax series.' },
+  credit_note: { label: 'Credit Note', title: 'CREDIT NOTE', prefix: 'KM/CN/26-27/', gst: true, posting: true, needsOriginal: true,
+    rule: 'Own consecutive series, max 16 characters, unique for the financial year (Rule 53). Must quote the original invoice number and date. Reduces the amount — the total is stored as a negative.' },
+  debit_note: { label: 'Debit Note', title: 'DEBIT NOTE', prefix: 'KM/DN/26-27/', gst: true, posting: true, needsOriginal: true,
+    rule: 'Own consecutive series, max 16 characters, unique for the financial year (Rule 53). Must quote the original invoice number and date. Increases the amount.' },
+  kacha: { label: 'Kacha Bill', title: 'KACHA BILL', prefix: 'KM/KB/26-27/', gst: false, posting: false, needsOriginal: false,
+    rule: 'Informal bill — not a tax invoice. No GST charged, no ITC, never in GSTR-1 or the books. Use only where the buyer does not need a GST bill.' },
+};
+function docTypeOf(inv) {
+  if (inv && inv.document_type) return inv.document_type;
+  const n = String((inv && inv.invoice_number) || '');
+  if (/\/DN\//.test(n)) return 'debit_note';
+  if (/\/CN\//.test(n)) return 'credit_note';
+  if (/\/PI\//.test(n)) return 'proforma';
+  if (/\/KB\//.test(n)) return 'kacha';
+  return 'tax';
+}
+function isPostingDoc(inv) { return DOC_TYPES[docTypeOf(inv)].posting; }
+function invDisplayNumber(inv) { return inv.invoice_number || ('Draft — ' + DOC_TYPES[docTypeOf(inv)].label); }
+/* Next number for a type. Tax invoices come from Settings; the other
+   series are derived from the highest number already used in that
+   series, so they need no Settings pointer and cannot go backwards. */
+function nextDocNumber(type) {
+  if (type === 'tax') return state.settings ? state.settings.next_invoice_number : null;
+  const cfg = DOC_TYPES[type];
+  const pat = type === 'proforma' ? /\/PI\// : type === 'credit_note' ? /\/CN\// : type === 'debit_note' ? /\/DN\// : /\/KB\//;
+  let max = 0;
+  state.invoices.forEach(i => {
+    const n = String(i.invoice_number || '');
+    if (pat.test(n)) { const m = n.match(/(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
+  });
+  return cfg.prefix + String(max + 1).padStart(3, '0');
+}
+function validateDocState(st) {
+  if ((st.docType === 'credit_note' || st.docType === 'debit_note') && !st.originalInvoiceId) return 'Choose the original tax invoice this note is against.';
+  return null;
 }
 
 /* ================= Auth ================= */
@@ -696,7 +760,7 @@ function invSeqKey(inv) {
   const n = String(inv.invoice_number || '').trim();
   const num = (n.match(/(\d+)$/) || [])[1];
   if (!num) return [9, 0, inv.issue_date || ''];
-  const kind = /\/DN\//.test(n) ? 1 : /\/CN\//.test(n) ? 2 : /\/PI\//.test(n) ? 3 : 0;
+  const kind = /\/DN\//.test(n) ? 1 : /\/CN\//.test(n) ? 2 : /\/PI\//.test(n) ? 3 : /\/KB\//.test(n) ? 4 : 0;
   return [kind, parseInt(num, 10), inv.issue_date || ''];
 }
 function invSeqCompare(a, b) {
@@ -713,9 +777,10 @@ function renderDashboard() {
     notice.innerHTML = '<div class="notice warn"><b>Invoice numbering is not set yet.</b> New invoices cannot be issued until you confirm your last settled invoice number in <a href="#" id="goNumbering">Settings → Invoice numbering</a>. Drafts are fine — they do not use a number.</div>';
     const link = $('#goNumbering'); if (link) link.addEventListener('click', e => { e.preventDefault(); showView('settings'); });
   } else {
-    notice.innerHTML = '<div class="notice">Next invoice number: <b>' + esc(state.settings.next_invoice_number) + '</b> (continues from last settled ' + esc(state.settings.last_settled_invoice_number || '—') + ').</div>';
+    const nexts = Object.keys(DOC_TYPES).map(t => DOC_TYPES[t].label + ': <b>' + esc(nextDocNumber(t) || '—') + '</b>').join(' · ');
+    notice.innerHTML = '<div class="notice">Next numbers — ' + nexts + ' <span class="muted">(tax continues from last settled ' + esc(state.settings.last_settled_invoice_number || '—') + ')</span></div>';
   }
-  const issued = state.invoices.filter(i => i.status !== 'draft');
+  const issued = state.invoices.filter(i => i.status !== 'draft' && isPostingDoc(i));
   const outstanding = round2(issued.reduce((a, i) => a + balanceFor(i), 0));
   const overdueInvs = issued.filter(isOverdue);
   const overdueAmt = round2(overdueInvs.reduce((a, i) => a + balanceFor(i), 0));
@@ -734,7 +799,7 @@ function renderDashboard() {
   if (state.dashPage > pages) state.dashPage = pages;
   const page = seq.slice((state.dashPage - 1) * perPage, state.dashPage * perPage);
   $('#recentInvoices').innerHTML = page.length ? '<table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead><tbody>' +
-    page.map(i => '<tr><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td></tr>').join('') + '</tbody></table>'
+    page.map(i => '<tr><td><a href="#" data-inv="' + i.id + '">' + esc(invDisplayNumber(i)) + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No invoices yet. Create your first invoice from the Invoices tab.</div>';
   $('#dashPager').innerHTML = seq.length > perPage
     ? '<button class="btn subtle small" id="dashPrev" type="button"' + (state.dashPage <= 1 ? ' disabled' : '') + '>‹ Prev</button><span>Page ' + state.dashPage + ' of ' + pages + '</span><button class="btn subtle small" id="dashNext" type="button"' + (state.dashPage >= pages ? ' disabled' : '') + '>Next ›</button>'
@@ -743,7 +808,7 @@ function renderDashboard() {
   const dn = $('#dashNext'); if (dn) dn.addEventListener('click', () => { state.dashPage++; renderDashboard(); });
   const rp = [...state.payments].slice(0, 5);
   $('#recentPayments').innerHTML = rp.length ? '<table><thead><tr><th>Date</th><th>Invoice</th><th>Method</th><th class="num">Amount</th></tr></thead><tbody>' +
-    rp.map(p => { const inv = state.invoices.find(x => x.id === p.invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(inv ? (inv.invoice_number || 'Draft') : '—') + '</td><td>' + esc(p.method || '—') + '</td><td class="num">' + inr(p.amount) + '</td></tr>'; }).join('') + '</tbody></table>'
+    rp.map(p => { const inv = state.invoices.find(x => x.id === p.invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(inv ? invDisplayNumber(inv) : '—') + '</td><td>' + esc(p.method || '—') + '</td><td class="num">' + inr(p.amount) + '</td></tr>'; }).join('') + '</tbody></table>'
     : '<div class="empty">No payments recorded yet.</div>';
   $$('#recentInvoices [data-inv]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); openInvoiceDetail(a.dataset.inv); }));
 }
@@ -757,7 +822,7 @@ function renderInvoices() {
   if (q) list = list.filter(i => (i.invoice_number || '').toLowerCase().includes(q) || (i.customer_name || customerName(i.customer_id) || '').toLowerCase().includes(q));
   const allChecked = list.length > 0 && list.every(i => state.selectedInvoices.has(i.id));
   $('#invoiceList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="invSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th><th></th></tr></thead><tbody>' +
-    list.map(i => '<tr><td><input type="checkbox" class="inv-sel" data-id="' + i.id + '"' + (state.selectedInvoices.has(i.id) ? ' checked' : '') + ' aria-label="Select invoice"></td><td><a href="#" data-inv="' + i.id + '">' + esc(i.invoice_number || 'Draft') + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
+    list.map(i => '<tr><td><input type="checkbox" class="inv-sel" data-id="' + i.id + '"' + (state.selectedInvoices.has(i.id) ? ' checked' : '') + ' aria-label="Select invoice"></td><td><a href="#" data-inv="' + i.id + '">' + esc(invDisplayNumber(i)) + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No invoices match. Create your first invoice to get started.</div>';
   $$('#invoiceList [data-inv], #invoiceList [data-view-inv]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); openInvoiceDetail(el.dataset.inv || el.dataset.viewInv); }));
   const selAll = $('#invSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(i => { if (selAll.checked) state.selectedInvoices.add(i.id); else state.selectedInvoices.delete(i.id); }); renderInvoices(); });
@@ -776,7 +841,7 @@ function updateInvSelBar() {
 }
 function selectedInvoiceSummary() {
   const list = [...state.invoices].sort(invSeqCompare).filter(i => state.selectedInvoices.has(i.id));
-  const lines = list.map(i => '• ' + (i.invoice_number || 'Draft') + ' — ' + (i.customer_name || customerName(i.customer_id)) + ' — ' + inr(i.total) + ' (' + STATUS_LABEL[displayStatus(i)] + ')');
+  const lines = list.map(i => '• ' + invDisplayNumber(i) + ' — ' + (i.customer_name || customerName(i.customer_id)) + ' — ' + inr(i.total) + ' (' + STATUS_LABEL[displayStatus(i)] + ')');
   const total = round2(list.reduce((a, i) => a + Number(i.total), 0));
   return { list, text: 'Kimaaya invoices (' + list.length + '):\n' + lines.join('\n') + '\nTotal: ' + inr(total) };
 }
@@ -796,7 +861,7 @@ $('#invSearch').addEventListener('input', renderInvoices);
 $('#newInvoiceBtn').addEventListener('click', () => openInvoiceForm(null));
 $('#exportInvoicesBtn').addEventListener('click', () => {
   const rows = [['Invoice', 'Customer', 'Issue date', 'Due date', 'Status', 'Subtotal', 'CGST', 'SGST', 'IGST', 'Total', 'Paid', 'Balance']];
-  state.invoices.forEach(i => rows.push([i.invoice_number || 'Draft', i.customer_name || customerName(i.customer_id), i.issue_date, i.due_date || '', displayStatus(i), money2(i.subtotal), money2(i.cgst), money2(i.sgst), money2(i.igst), money2(i.total), money2(paidFor(i.id)), money2(balanceFor(i))]));
+  state.invoices.forEach(i => rows.push([invDisplayNumber(i), i.customer_name || customerName(i.customer_id), i.issue_date, i.due_date || '', displayStatus(i), money2(i.subtotal), money2(i.cgst), money2(i.sgst), money2(i.igst), money2(i.total), money2(paidFor(i.id)), money2(balanceFor(i))]));
   downloadFile('kimaaya-invoices.csv', toCSV(rows));
   toast('Invoices exported.');
 });
@@ -818,7 +883,9 @@ function defaultTerms() { return (state.settings && state.settings.payment_terms
 
 /* Save an invoice from a collected form state (used by the form and by Preview). */
 async function saveInvoiceFromState(st, inv, mode) {
-  if (mode === 'issue' && !numberingReady()) {
+  const typeErr = validateDocState(st);
+  if (typeErr) { toast(typeErr); return null; }
+  if (mode === 'issue' && st.docType === 'tax' && !numberingReady()) {
     toast('Confirm your last settled invoice number in Settings first — new invoices cannot be issued without it.');
     return null;
   }
@@ -835,8 +902,10 @@ async function saveInvoiceFromState(st, inv, mode) {
     subtotal: st.sub, cgst: st.cgst, sgst: st.sgst, igst: st.igst, total: st.total,
     amount_in_words: amountInWords(st.total),
     notes: st.notes,
+    document_type: st.docType,
+    original_invoice_id: st.originalInvoiceId || null,
   };
-  if (isNew && mode === 'issue') payload.invoice_number = state.settings.next_invoice_number;
+  if (isNew && mode === 'issue') payload.invoice_number = nextDocNumber(st.docType);
   if (inv) payload.invoice_number = inv.invoice_number || null;
   let savedId = inv ? inv.id : null;
   if (inv) {
@@ -850,14 +919,14 @@ async function saveInvoiceFromState(st, inv, mode) {
   }
   const { error: liErr } = await sb.from('invoice_items').insert(st.lines.map(l => ({ ...l, invoice_id: savedId })));
   if (liErr) { toast('Invoice saved but items failed: ' + liErr.message); }
-  if (mode === 'issue' && isNew) {
+  if (mode === 'issue' && isNew && st.docType === 'tax') {
     const next = nextNumberAfter(state.settings.next_invoice_number);
     await sb.from('app_settings').update({ next_invoice_number: next }).eq('id', 1);
     state.settings.next_invoice_number = next;
     updateNextLabel();
   }
   await loadAll(); renderAll(); closeModal();
-  toast(mode === 'issue' ? 'Invoice ' + (payload.invoice_number || '') + ' issued.' : 'Draft saved (no number used).');
+  toast(mode === 'issue' ? DOC_TYPES[st.docType].label + ' ' + (payload.invoice_number || '') + ' issued.' : DOC_TYPES[st.docType].label + ' draft saved (no number used).');
   return savedId;
 }
 
@@ -865,9 +934,11 @@ async function saveInvoiceFromState(st, inv, mode) {
 function openInvoicePreview(st, inv) {
   const isNew = !inv;
   const cust = state.customers.find(c => c.id === st.customerId);
-  const willBeNumber = isNew && numberingReady() ? state.settings.next_invoice_number : null;
+  const willBeNumber = isNew ? nextDocNumber(st.docType) : null;
   const temp = {
     invoice_number: inv ? (inv.invoice_number || null) : willBeNumber,
+    document_type: st.docType,
+    original_invoice_id: st.originalInvoiceId || null,
     customer_id: st.customerId,
     customer_name: cust ? cust.name : '',
     issue_date: st.issueDate, due_date: st.dueDate,
@@ -903,14 +974,20 @@ function openInvoiceForm(invId, prefill) {
   const inv = invId ? state.invoices.find(i => i.id === invId) : null;
   const lines = prefill ? prefill.lines : (inv ? itemsFor(inv.id) : [{ description: '', hsn_sac: '', qty: 1, rate: 0 }]);
   const isNew = !inv;
+  const formDocType = prefill ? prefill.docType : (inv ? docTypeOf(inv) : 'tax');
+  let notesTouched = !!(prefill || inv);
   const taxMode = prefill ? prefill.taxMode : (inv ? (Number(inv.igst) > 0 ? 'inter' : 'intra') : detectTaxMode(''));
+  const againstId = prefill ? prefill.originalInvoiceId : (inv ? inv.original_invoice_id : null);
+  const taxInvOptions = state.invoices.filter(i => i.status !== 'draft' && docTypeOf(i) === 'tax').sort(invSeqCompare).map(i => '<option value="' + i.id + '"' + (againstId === i.id ? ' selected' : '') + '>' + esc(i.invoice_number) + ' — ' + esc(i.customer_name || '') + ' — ' + fmtDate(i.issue_date) + '</option>').join('');
   openModal(
-    '<h2>' + (isNew ? 'New invoice' : 'Edit invoice ' + esc(inv.invoice_number || 'Draft')) + '</h2>' +
-    '<p class="sub">' + (isNew
-      ? (numberingReady() ? 'This will be issued as <b>' + esc(state.settings.next_invoice_number) + '</b> when you save it as issued. Saving as draft uses no number.' : 'Numbering is not set yet — you can only save this as a draft until the last settled number is confirmed in Settings.')
-      : 'Editing an issued invoice keeps its number ' + esc(inv.invoice_number || '') + '.') + '</p>' +
+    '<h2 id="invFormTitle">' + (isNew ? 'New document' : 'Edit ' + esc(DOC_TYPES[docTypeOf(inv)].label) + ' ' + esc(inv.invoice_number || 'Draft')) + '</h2>' +
+    '<p class="sub" id="docTypeNote"></p>' +
     '<datalist id="savedItemsList">' + state.savedItems.map(s => '<option value="' + esc(s.name) + '">').join('') + '</datalist>' +
     '<form id="invForm">' +
+    '<div class="grid2">' +
+      '<div><label>Document type</label><select id="fDocType"' + (inv ? ' disabled' : '') + '>' + Object.keys(DOC_TYPES).map(t => '<option value="' + t + '"' + (t === formDocType ? ' selected' : '') + '>' + DOC_TYPES[t].label + '</option>').join('') + '</select><p class="small muted" id="docTypeRule"></p></div>' +
+      '<div id="againstWrap" class="hidden"><label>Against tax invoice *</label><select id="fAgainst"><option value="">— Choose the original invoice —</option>' + taxInvOptions + '</select><p class="small muted">Credit and debit notes must quote the original invoice number and date (Rule 53).</p></div>' +
+    '</div>' +
     '<div class="grid2">' +
       '<div><label>Customer</label><select id="fCustomer">' + state.customers.map(c => '<option value="' + c.id + '"' + ((prefill ? prefill.customerId : (inv && inv.customer_id)) === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' +
       '<div><label>Place of supply (state)</label><input id="fPlace" list="stateList" value="' + esc(prefill ? prefill.place : (inv ? inv.place_of_supply || '' : 'Haryana')) + '"><datalist id="stateList">' + Object.values(GST_STATE_CODES).filter((v, i, a) => a.indexOf(v) === i).map(s => '<option value="' + s + '">').join('') + '</datalist></div>' +
@@ -920,7 +997,7 @@ function openInvoiceForm(invId, prefill) {
       '<div><label>Due date</label><input id="fDue" type="date" value="' + (prefill ? (prefill.dueDate || '') : (inv ? inv.due_date || '' : '')) + '"></div>' +
       '<div><label>GST rate %</label><input id="fGstRate" type="number" min="0" max="28" step="0.01" value="' + (prefill ? prefill.gstRate : (inv ? (Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst) > 0 ? ((Number(inv.cgst) + Number(inv.sgst) + Number(inv.igst)) / Number(inv.subtotal) * 100 || 18) : 0) : (state.settings ? state.settings.default_gst_rate ?? 18 : 18))) + '"></div>' +
     '</div>' +
-    '<div><label>Tax type</label><select id="fTaxMode"><option value="intra"' + (taxMode === 'intra' ? ' selected' : '') + '>CGST + SGST (same state as Kimaaya)</option><option value="inter"' + (taxMode === 'inter' ? ' selected' : '') + '>IGST (other state)</option></select>' +
+    '<div id="taxTypeWrap"><label>Tax type</label><select id="fTaxMode"><option value="intra"' + (taxMode === 'intra' ? ' selected' : '') + '>CGST + SGST (same state as Kimaaya)</option><option value="inter"' + (taxMode === 'inter' ? ' selected' : '') + '>IGST (other state)</option></select>' +
     '<p class="small muted" id="taxHint"></p></div>' +
     '<div><label>Items</label><div class="line-items"><table><thead><tr><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Rate (₹)</th><th class="num">Amount</th><th></th></tr></thead><tbody id="liBody">' +
       lines.map(invoiceLineRow).join('') +
@@ -956,16 +1033,25 @@ function openInvoiceForm(invId, prefill) {
     const rate = Number($('#fGstRate').value) || 0;
     const tax = round2(sub * rate / 100);
     const mode = $('#fTaxMode').value;
-    const cgst = mode === 'intra' ? round2(tax / 2) : 0;
-    const sgst = mode === 'intra' ? round2(tax - cgst) : 0;
-    const igst = mode === 'inter' ? tax : 0;
-    const total = round2(sub + tax);
+    let cgst = mode === 'intra' ? round2(tax / 2) : 0;
+    let sgst = mode === 'intra' ? round2(tax - cgst) : 0;
+    let igst = mode === 'inter' ? tax : 0;
+    let total = round2(sub + tax);
+    /* Credit notes reduce the amount: store the totals as negatives,
+       like the settled CN/001. Line items stay positive (they describe
+       the goods); only the invoice-level totals are negated. */
+    const docTypeNow = $('#fDocType') ? $('#fDocType').value : 'tax';
+    const sgn = docTypeNow === 'credit_note' ? -1 : 1;
+    sub = round2(sub * sgn); cgst = round2(cgst * sgn); sgst = round2(sgst * sgn); igst = round2(igst * sgn); total = round2(total * sgn);
+    const est = docTypeNow === 'proforma' ? ' (estimated)' : '';
     $('#invTotals').innerHTML =
       '<div class="row"><span>Subtotal</span><span>' + inr(sub) + '</span></div>' +
-      (mode === 'intra'
-        ? '<div class="row"><span>CGST (' + (rate / 2) + '%)</span><span>' + inr(cgst) + '</span></div><div class="row"><span>SGST (' + (rate / 2) + '%)</span><span>' + inr(sgst) + '</span></div>'
-        : '<div class="row"><span>IGST (' + rate + '%)</span><span>' + inr(igst) + '</span></div>') +
-      '<div class="row grand"><span>Total</span><span>' + inr(total) + '</span></div>' +
+      (docTypeNow === 'kacha'
+        ? '<div class="row small muted"><span>No GST — kacha bill</span><span></span></div>'
+        : (mode === 'intra'
+          ? '<div class="row"><span>CGST (' + (rate / 2) + '%)' + est + '</span><span>' + inr(cgst) + '</span></div><div class="row"><span>SGST (' + (rate / 2) + '%)' + est + '</span><span>' + inr(sgst) + '</span></div>'
+          : '<div class="row"><span>IGST (' + rate + '%)' + est + '</span><span>' + inr(igst) + '</span></div>')) +
+      '<div class="row grand"><span>Total' + (docTypeNow === 'credit_note' ? ' (credit)' : '') + '</span><span>' + inr(total) + '</span></div>' +
       '<div class="row small muted"><span>In words</span><span>' + esc(amountInWords(total)) + '</span></div>';
     return { sub, cgst, sgst, igst, total };
   }
@@ -992,6 +1078,46 @@ function openInvoiceForm(invId, prefill) {
     const detected = detectTaxMode($('#fPlace').value);
     $('#fTaxMode').value = detected; refreshTaxHint(); calc();
   });
+  /* Document type switching: shows the type's rule, the number it will
+     get, and turns GST / the original-invoice picker on or off. */
+  function refreshDocType() {
+    const type = $('#fDocType').value;
+    const cfg = DOC_TYPES[type];
+    $('#docTypeRule').textContent = cfg.rule;
+    if (isNew) $('#invFormTitle').textContent = 'New ' + cfg.label;
+    const next = isNew ? nextDocNumber(type) : null;
+    $('#docTypeNote').innerHTML = isNew
+      ? (next ? 'This will be issued as <b>' + esc(next) + '</b> when you save it as issued. Saving as draft uses no number.' : 'Numbering is not set yet — you can only save this as a draft until the last settled number is confirmed in Settings.')
+      : 'Editing a ' + cfg.label.toLowerCase() + ' keeps its number ' + esc(inv.invoice_number || '') + '.';
+    $('#againstWrap').classList.toggle('hidden', !cfg.needsOriginal);
+    $('#fGstRate').disabled = (type === 'kacha');
+    if (type === 'kacha') $('#fGstRate').value = 0;
+    $('#taxTypeWrap').classList.toggle('hidden', type === 'kacha');
+    if (isNew && !notesTouched) {
+      $('#fNotes').value = type === 'tax' ? defaultTerms()
+        : type === 'proforma' ? 'Proforma Invoice — not a tax invoice. Prices and GST shown are estimates. Valid for 30 days.'
+        : type === 'kacha' ? 'Kacha bill — not a tax invoice. No GST charged.'
+        : '';
+    }
+    calc();
+  }
+  $('#fDocType').addEventListener('change', refreshDocType);
+  $('#fNotes').addEventListener('input', () => { notesTouched = true; });
+  $('#fAgainst').addEventListener('change', () => {
+    const orig = state.invoices.find(i => i.id === $('#fAgainst').value);
+    if (!orig) return;
+    /* A note follows the original invoice's GST: same rate and same
+       CGST+SGST / IGST split. */
+    const oSub = Number(orig.subtotal) || 0;
+    const oTax = Number(orig.cgst) + Number(orig.sgst) + Number(orig.igst);
+    $('#fGstRate').value = oSub > 0 ? round2(oTax / oSub * 100) : 18;
+    $('#fTaxMode').value = Number(orig.igst) > 0 ? 'inter' : 'intra';
+    const line = 'Against Tax Invoice ' + orig.invoice_number + ' dated ' + fmtDate(orig.issue_date) + '.';
+    const cur = $('#fNotes').value;
+    if (!cur.includes(line)) $('#fNotes').value = cur ? line + '\n' + cur : line;
+    notesTouched = true;
+    refreshTaxHint(); calc();
+  });
   function collectFormState() {
     const t = calc();
     const formLines = $$('#liBody .li-row').map(r => ({
@@ -1008,6 +1134,8 @@ function openInvoiceForm(invId, prefill) {
       dueDate: $('#fDue').value || null,
       gstRate: Number($('#fGstRate').value) || 0,
       taxMode: $('#fTaxMode').value,
+      docType: $('#fDocType').value,
+      originalInvoiceId: $('#fAgainst').value || null,
       lines: formLines, notes: $('#fNotes').value.trim(),
       sub: t.sub, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total,
     };
@@ -1015,6 +1143,8 @@ function openInvoiceForm(invId, prefill) {
   $('#invPreview').addEventListener('click', () => {
     const st = collectFormState();
     if (!st.lines.length) { toast('Add at least one item.'); return; }
+    const err = validateDocState(st);
+    if (err) { toast(err); return; }
     openInvoicePreview(st, inv);
   });
   $('#invCancel').addEventListener('click', closeModal);
@@ -1034,7 +1164,7 @@ function openInvoiceForm(invId, prefill) {
     const savedId = await saveInvoiceFromState(st, inv, mode);
     if (savedId && mode === 'issue') openInvoiceDetail(savedId);
   });
-  refreshTaxHint(); calc();
+  refreshTaxHint(); refreshDocType();
 }
 
 /* ================= Invoices: detail / print ================= */
@@ -1042,9 +1172,13 @@ function invoiceDocHTML(inv, lines, paid, bal) {
   const s = state.settings || {};
   const cust = state.customers.find(c => c.id === inv.customer_id);
   const mode = Number(inv.igst) > 0 ? 'inter' : 'intra';
+  const docType = docTypeOf(inv);
+  const cfg = DOC_TYPES[docType];
+  const orig = inv.original_invoice_id ? state.invoices.find(i => i.id === inv.original_invoice_id) : null;
   return '<div class="inv-doc">' +
-      '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">TAX INVOICE</h1><div class="small muted">Original for recipient</div></div>' +
+      '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">' + cfg.title + '</h1><div class="small muted">' + (docType === 'proforma' ? 'Not a tax invoice — no GST, no ITC' : docType === 'kacha' ? 'Not a tax invoice — no GST' : 'Original for recipient') + '</div></div>' +
       '<div class="meta"><b>' + esc(inv.invoice_number || 'DRAFT — not issued') + '</b><br>Issue date: ' + fmtDate(inv.issue_date) + '<br>Due date: ' + fmtDate(inv.due_date) + '<br>Place of supply: ' + esc(inv.place_of_supply || '—') + '</div></div>' +
+      (orig ? '<div class="small" style="margin-top:8px">Against Tax Invoice <b>' + esc(orig.invoice_number) + '</b> dated ' + fmtDate(orig.issue_date) + '.</div>' : '') +
       '<div class="parties"><div><h4>Billed by</h4><b>' + esc(s.business_name || 'Kimaaya') + '</b><br>' + esc(s.address || '').replace(/\n/g, '<br>') + '<br>' + esc(s.email || '') + ' · ' + esc(s.phone || '') + '<br>GSTIN: ' + esc(s.gstin || '') + '</div>' +
       '<div><h4>Billed to</h4><b>' + esc(inv.customer_name || customerName(inv.customer_id)) + '</b><br>' + (cust ? esc(cust.billing_address || '').replace(/\n/g, '<br>') + '<br>' + esc(cust.email || '') + ' · ' + esc(cust.phone || '') + '<br>' + (cust.gstin ? 'GSTIN: ' + esc(cust.gstin) : '') : '') + '</div></div>' +
       '<div class="tbl"><table><thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' +
@@ -1052,19 +1186,23 @@ function invoiceDocHTML(inv, lines, paid, bal) {
       '</tbody></table></div>' +
       '<div style="display:flex;justify-content:flex-end;margin-top:14px"><div class="totals">' +
         '<div class="row"><span>Subtotal</span><span>' + inr(inv.subtotal) + '</span></div>' +
-        (mode === 'intra'
-          ? '<div class="row"><span>CGST</span><span>' + inr(inv.cgst) + '</span></div><div class="row"><span>SGST</span><span>' + inr(inv.sgst) + '</span></div>'
-          : '<div class="row"><span>IGST</span><span>' + inr(inv.igst) + '</span></div>') +
-        '<div class="row grand"><span>Total</span><span>' + inr(inv.total) + '</span></div>' +
-        '<div class="row"><span>Paid</span><span>' + inr(paid) + '</span></div>' +
-        '<div class="row grand"><span>Balance due</span><span>' + inr(bal) + '</span></div>' +
+        (docType === 'kacha' ? '<div class="row small muted"><span>No GST — kacha bill</span><span></span></div>'
+          : (mode === 'intra'
+            ? '<div class="row"><span>CGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.cgst) + '</span></div><div class="row"><span>SGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.sgst) + '</span></div>'
+            : '<div class="row"><span>IGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.igst) + '</span></div>')) +
+        '<div class="row grand"><span>Total' + (docType === 'credit_note' ? ' (credit)' : '') + '</span><span>' + inr(inv.total) + '</span></div>' +
+        (cfg.posting
+          ? '<div class="row"><span>Paid</span><span>' + inr(paid) + '</span></div><div class="row grand"><span>Balance due</span><span>' + inr(bal) + '</span></div>'
+          : '') +
       '</div></div>' +
       '<div class="words"><b>Amount in words:</b> ' + esc(inv.amount_in_words || amountInWords(inv.total)) + '</div>' +
       (inv.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(inv.notes) + '</p>' : '') +
       '<div class="foot">' + (s.bank_details ? 'Bank details: ' + esc(s.bank_details) + '<br>' : '') + (s.upi_id ? 'UPI: ' + esc(s.upi_id) + '<br>' : '') + esc(s.website || 'https://www.kimaaya.co') + ' · Small gestures, big connections.</div>' +
-      '<div class="signoff"><div class="decl"><h4>Declaration</h4><p>Certified that the particulars given above are true and correct and that the amount indicated represents the price actually charged.</p><p><b>E. &amp; O.E.</b></p></div>' +
-      '<div class="sign"><b>For MEHAR CREATIONS (Trading as Kimaaya)</b><img src="stamp.png" alt="Company stamp and signature"><div>Meha Sharma, Founder</div><div class="small muted">Authorised Signatory</div></div></div>' +
-      '<div class="juris">Subject to Delhi jurisdiction.</div>' +
+      (cfg.posting
+        ? '<div class="signoff"><div class="decl"><h4>Declaration</h4><p>Certified that the particulars given above are true and correct and that the amount indicated represents the price actually charged.</p><p><b>E. &amp; O.E.</b></p></div>' +
+          '<div class="sign"><b>For MEHAR CREATIONS (Trading as Kimaaya)</b><img src="stamp.png" alt="Company stamp and signature"><div>Meha Sharma, Founder</div><div class="small muted">Authorised Signatory</div></div></div>' +
+          '<div class="juris">Subject to Delhi jurisdiction.</div>'
+        : '<p class="small muted" style="margin-top:14px">' + (docType === 'proforma' ? 'This is a proforma invoice — not a tax invoice. GST shown is an estimate only; no GST is payable and no input tax credit can be claimed on it.' : 'This is a kacha bill — not a tax invoice. No GST has been charged and no input tax credit can be claimed on it.') + '</p>') +
     '</div>';
 }
 
@@ -1075,9 +1213,9 @@ function openInvoiceDetail(invId) {
   const paid = paidFor(inv.id), bal = balanceFor(inv);
   openModal(
     '<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">' +
-      '<h2 style="margin:0">' + esc(inv.invoice_number || 'Draft invoice') + ' ' + statusBadge(inv) + '</h2>' +
+      '<h2 style="margin:0">' + esc(invDisplayNumber(inv)) + ' ' + statusBadge(inv) + '</h2>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-        (bal > 0 && inv.status !== 'draft' ? '<button class="btn small" id="dPay">Record payment</button>' : '') +
+        (bal > 0 && inv.status !== 'draft' && isPostingDoc(inv) ? '<button class="btn small" id="dPay">Record payment</button>' : '') +
         (inv.status === 'draft' ? '<button class="btn small" id="dIssue">Issue now</button>' : '') +
         '<button class="btn subtle small" id="dEdit">Edit</button>' +
         '<button class="btn small" id="dPrint">Print / Save PDF</button>' +
@@ -1092,14 +1230,17 @@ function openInvoiceDetail(invId) {
   if (payBtn) payBtn.addEventListener('click', () => { closeModal(); openPaymentForm(inv.id); });
   const issueBtn = $('#dIssue');
   if (issueBtn) issueBtn.addEventListener('click', async () => {
-    if (!numberingReady()) { toast('Confirm your last settled invoice number in Settings first.'); return; }
-    const num = state.settings.next_invoice_number;
+    const type = docTypeOf(inv);
+    const num = nextDocNumber(type);
+    if (!num) { toast('Confirm your last settled invoice number in Settings first.'); return; }
     const { error } = await sb.from('invoices').update({ invoice_number: num, status: 'sent' }).eq('id', inv.id);
     if (error) { toast('Could not issue: ' + error.message); return; }
-    const next = nextNumberAfter(num);
-    await sb.from('app_settings').update({ next_invoice_number: next }).eq('id', 1);
-    state.settings.next_invoice_number = next; updateNextLabel();
-    await loadAll(); renderAll(); closeModal(); toast('Invoice ' + num + ' issued.');
+    if (type === 'tax') {
+      const next = nextNumberAfter(num);
+      await sb.from('app_settings').update({ next_invoice_number: next }).eq('id', 1);
+      state.settings.next_invoice_number = next; updateNextLabel();
+    }
+    await loadAll(); renderAll(); closeModal(); toast(DOC_TYPES[type].label + ' ' + num + ' issued.');
     openInvoiceDetail(inv.id);
   });
 }
@@ -1109,7 +1250,7 @@ function openInvoiceDetail(invId) {
 function renderCustomers() {
   $('#customerList').innerHTML = state.customers.length ? '<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>GSTIN</th><th>Unpaid</th><th></th></tr></thead><tbody>' +
     state.customers.map(c => {
-      const unpaid = round2(state.invoices.filter(i => i.customer_id === c.id).reduce((a, i) => a + balanceFor(i), 0));
+      const unpaid = round2(state.invoices.filter(i => i.customer_id === c.id && isPostingDoc(i)).reduce((a, i) => a + balanceFor(i), 0));
       return '<tr><td><b>' + esc(c.name) + '</b></td><td>' + esc(c.email || '—') + '</td><td>' + esc(c.phone || '—') + '</td><td>' + esc(c.gstin || '—') + '</td><td class="num">' + inr(unpaid) + '</td><td class="num"><button class="btn subtle small" data-edit-cust="' + c.id + '">Edit</button></td></tr>';
     }).join('') + '</tbody></table>'
     : '<div class="empty">No customers yet. Add one to start invoicing.</div>';
@@ -1445,7 +1586,7 @@ $('#uploadPurchaseFile').addEventListener('change', async e => {
 
 /* ================= Financials ================= */
 function renderFinancials() {
-  const open = state.invoices.filter(i => i.status !== 'draft' && i.status !== 'paid' && balanceFor(i) > 0);
+  const open = state.invoices.filter(i => i.status !== 'draft' && i.status !== 'paid' && isPostingDoc(i) && balanceFor(i) > 0);
   const buckets = { 'Current (not yet due)': 0, '1–30 days overdue': 0, '31–60 days overdue': 0, '60+ days overdue': 0 };
   const today = todayISO();
   open.forEach(i => {
@@ -1461,7 +1602,7 @@ function renderFinancials() {
   $('#agingReport').innerHTML = '<table><thead><tr><th>Age</th><th class="num">Amount unpaid</th></tr></thead><tbody>' +
     Object.entries(buckets).map(([k, v]) => '<tr><td>' + k + '</td><td class="num">' + inr(round2(v)) + '</td></tr>').join('') +
     '<tr><td><b>Total unpaid</b></td><td class="num"><b>' + inr(round2(Object.values(buckets).reduce((a, b) => a + b, 0))) + '</b></td></tr></tbody></table>';
-  const issued = state.invoices.filter(i => i.status !== 'draft');
+  const issued = state.invoices.filter(i => i.status !== 'draft' && isPostingDoc(i));
   const cgst = round2(issued.reduce((a, i) => a + Number(i.cgst), 0));
   const sgst = round2(issued.reduce((a, i) => a + Number(i.sgst), 0));
   const igst = round2(issued.reduce((a, i) => a + Number(i.igst), 0));
