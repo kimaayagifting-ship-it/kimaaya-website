@@ -532,7 +532,10 @@ function nextDocNumber(type) {
   if (type === 'tax') return state.settings ? state.settings.next_invoice_number : null;
   const cfg = DOC_TYPES[type];
   const pat = type === 'proforma' ? /\/PI\// : type === 'credit_note' ? /\/CN\// : type === 'debit_note' ? /\/DN\// : /\/KB\//;
-  let max = 0;
+  /* Proformas PI/001 and PI/002 were issued on paper in Oct 2026 and never
+     loaded into the app (superseded by tax invoices 013 and 011), so the
+     series must continue from 003 — the app has no PI rows to count from. */
+  let max = type === 'proforma' ? 2 : 0;
   state.invoices.forEach(i => {
     const n = String(i.invoice_number || '');
     if (pat.test(n)) { const m = n.match(/(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
@@ -976,7 +979,7 @@ function openInvoiceForm(invId, prefill) {
   const isNew = !inv;
   const formDocType = prefill ? prefill.docType : (inv ? docTypeOf(inv) : 'tax');
   let notesTouched = !!(prefill || inv);
-  const taxMode = prefill ? prefill.taxMode : (inv ? (Number(inv.igst) > 0 ? 'inter' : 'intra') : detectTaxMode(''));
+  const taxMode = prefill ? prefill.taxMode : (inv ? (Number(inv.igst) !== 0 ? 'inter' : 'intra') : detectTaxMode(''));
   const againstId = prefill ? prefill.originalInvoiceId : (inv ? inv.original_invoice_id : null);
   const taxInvOptions = state.invoices.filter(i => i.status !== 'draft' && docTypeOf(i) === 'tax').sort(invSeqCompare).map(i => '<option value="' + i.id + '"' + (againstId === i.id ? ' selected' : '') + '>' + esc(i.invoice_number) + ' — ' + esc(i.customer_name || '') + ' — ' + fmtDate(i.issue_date) + '</option>').join('');
   openModal(
@@ -1171,7 +1174,7 @@ function openInvoiceForm(invId, prefill) {
 function invoiceDocHTML(inv, lines, paid, bal) {
   const s = state.settings || {};
   const cust = state.customers.find(c => c.id === inv.customer_id);
-  const mode = Number(inv.igst) > 0 ? 'inter' : 'intra';
+  const mode = Number(inv.igst) !== 0 ? 'inter' : 'intra';
   const docType = docTypeOf(inv);
   const cfg = DOC_TYPES[docType];
   const orig = inv.original_invoice_id ? state.invoices.find(i => i.id === inv.original_invoice_id) : null;
