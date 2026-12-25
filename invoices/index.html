@@ -5,30 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kimaaya — Invoice Creator</title>
 <link rel="icon" href="logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
   --terra:#A85B3F; --terra-dark:#8C4A32; --terra-soft:#F3E3DA;
   --sage:#7A8B6F; --sage-soft:#E9EDE4;
-  --paper:#FAF6EF; --card:#FFFFFF; --ink:#2E2620; --muted:#7C7268;
-  --line:#E8DED4; --green:#2E7D4F; --red:#B3261E; --amber:#9A6B0F;
-  --radius:12px;
+  --paper:#F7F1E8; --card:#FFFDF9; --ink:#2E2620; --muted:#7C7268;
+  --line:#EDE2D3; --green:#2E7D4F; --red:#B3261E; --amber:#9A6B0F;
+  --radius:14px;
+  --serif:"Fraunces",Georgia,"Times New Roman",serif;
+  --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5}
+body{font-family:var(--sans);background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5}
 a{color:var(--terra)}
 button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);width:100%}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--terra-soft);border-color:var(--terra)}
 label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:0 0 5px}
-h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
+h1{font-size:22px;font-family:var(--serif);font-weight:600;letter-spacing:.1px} h2{font-size:18px;font-family:var(--serif);font-weight:600} h3{font-size:15px}
 .hidden{display:none !important}
 
 /* ---------- Login ---------- */
 #loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .login-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:36px 32px;width:100%;max-width:400px;box-shadow:0 8px 30px rgba(60,30,10,.08);text-align:center}
-.login-card img{width:92px;height:104px;object-fit:cover;border-radius:10px;margin-bottom:14px}
+.login-card img{width:96px;height:109px;object-fit:cover;border-radius:12px;margin-bottom:16px;box-shadow:0 6px 18px rgba(140,74,50,.25)}
 .login-card h1{margin-bottom:4px}
 .login-card p{color:var(--muted);font-size:14px;margin-bottom:22px}
 .login-card form{text-align:left;display:grid;gap:14px}
@@ -37,15 +42,15 @@ h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
 
 /* ---------- App shell ---------- */
 #appView{display:flex;min-height:100vh}
-.sidebar{width:230px;background:#33261E;color:#F3E7DC;flex-shrink:0;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:11px;padding:18px 18px 14px;border-bottom:1px solid rgba(255,255,255,.12)}
-.brand img{width:40px;height:45px;object-fit:cover;border-radius:7px}
-.brand b{font-size:17px;display:block;line-height:1.2}
+.sidebar{width:236px;background:linear-gradient(180deg,#2E2015 0%,#33261E 100%);color:#F3E7DC;flex-shrink:0;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:12px;padding:20px 18px 16px;border-bottom:1px solid rgba(255,255,255,.12)}
+.brand img{width:48px;height:54px;object-fit:cover;border-radius:9px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.brand b{font-family:var(--serif);font-size:19px;display:block;line-height:1.15;letter-spacing:2.5px;font-weight:600}
 .brand span{font-size:12px;opacity:.75}
 .nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px;flex:1}
 .nav button{background:none;border:0;color:#EADCD0;text-align:left;padding:10px 12px;border-radius:8px;font-size:14.5px;width:100%}
 .nav button:hover{background:rgba(255,255,255,.08)}
-.nav button.active{background:var(--terra);color:#fff;font-weight:600}
+.nav button.active{background:var(--terra);color:#fff;font-weight:600;box-shadow:0 3px 10px rgba(168,91,63,.45)}
 .side-foot{padding:14px 18px;border-top:1px solid rgba(255,255,255,.12);font-size:12.5px;opacity:.85}
 .side-foot button{background:none;border:1px solid rgba(255,255,255,.35);color:#F3E7DC;border-radius:7px;padding:6px 10px;font-size:12.5px;margin-top:8px}
 .menu-btn{display:none;position:fixed;top:12px;left:12px;z-index:70;background:#33261E;color:#F3E7DC;border:0;border-radius:9px;width:42px;height:42px;font-size:20px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.25)}
@@ -55,27 +60,40 @@ h1{font-size:22px} h2{font-size:18px} h3{font-size:15px}
   body.sidebar-hidden .sidebar{display:none}
   body.sidebar-hidden .menu-btn{display:block}
 }
-.main{flex:1;min-width:0;padding:26px 28px 90px}
+.main{flex:1;min-width:0;padding:30px 34px 90px}
 .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap}
 .view-head p{color:var(--muted);font-size:13.5px}
 
+/* ---------- Welcome hero (dashboard) ---------- */
+.welcome{background:linear-gradient(115deg,#7E4028 0%,#A85B3F 55%,#C07A52 100%);color:#FFF6EC;border-radius:18px;padding:26px 28px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;box-shadow:0 12px 32px rgba(140,74,50,.28)}
+.welcome .eyebrow{font-size:12.5px;letter-spacing:1.5px;text-transform:uppercase;color:#F3D9C4;font-weight:600;margin-bottom:6px}
+.welcome h1{font-family:var(--serif);font-size:30px;font-weight:600;color:#FFF6EC;line-height:1.15}
+.welcome p{color:#F6E3D3;font-size:14px;margin-top:5px}
+.welcome .btn{background:#FFF6EC;color:#8C4A32;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.welcome .btn:hover{background:#fff}
+
 /* ---------- Buttons / cards / tables ---------- */
-.btn{background:var(--terra);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14.5px;font-weight:600}
+.btn{background:var(--terra);color:#fff;border:0;border-radius:9px;padding:10px 16px;font-size:14.5px;font-weight:600;box-shadow:0 3px 10px rgba(168,91,63,.28)}
 .btn:hover{background:var(--terra-dark)}
 .btn.ghost{background:#fff;color:var(--terra);border:1px solid var(--terra)}
 .btn.subtle{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.small{padding:6px 11px;font-size:13px}
 .btn.danger{background:var(--red)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;box-shadow:0 1px 2px rgba(60,30,10,.04),0 10px 28px rgba(60,30,10,.06)}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:0 1px 2px rgba(60,30,10,.04),0 8px 22px rgba(60,30,10,.05);position:relative;overflow:hidden}
+.stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--terra)}
+.stat.acc-out::before{background:var(--amber)}
+.stat.acc-over::before{background:var(--red)}
+.stat.acc-coll::before{background:var(--green)}
+.stat.acc-net::before{background:var(--terra)}
 .stat .lbl{font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
-.stat .val{font-size:24px;font-weight:700;margin-top:4px}
+.stat .val{font-family:var(--serif);font-size:21px;font-weight:600;margin-top:4px}
 .stat .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
-th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line)}
+th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line);background:#FBF5EC}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 tr:last-child td{border-bottom:0}
 tbody tr:hover{background:#FDF9F4}
@@ -146,6 +164,7 @@ tbody tr:hover{background:#FDF9F4}
 @media (max-width:900px){
   .grid4{grid-template-columns:1fr 1fr}
   .menu-btn{display:block}
+  body.nav-open .menu-btn{display:none} /* the open drawer has its own × — the floating button must not cover the logo */
   .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:60;transform:translateX(-105%);transition:transform .25s ease;box-shadow:0 0 40px rgba(0,0,0,.3)}
   body.nav-open .sidebar{transform:none}
   .sidebar .close-btn{display:block}
@@ -155,7 +174,7 @@ tbody tr:hover{background:#FDF9F4}
   .login-card .row2{grid-template-columns:1fr}
   .card{padding:14px 16px}
   .stat{padding:14px}
-  .stat .val{font-size:19px}
+  .stat .val{font-size:17px}
   /* 16px inputs stop iOS zooming the page when a field is tapped */
   input,select,textarea{font-size:16px}
   .line-items input{font-size:16px}
@@ -256,13 +275,13 @@ tbody tr:hover{background:#FDF9F4}
   <main class="main">
     <!-- Dashboard -->
     <section class="view" id="view-dashboard">
-      <div class="view-head"><div><h1>Dashboard</h1><p>Your invoices, payments and money at a glance.</p></div></div>
+      <div class="welcome"><div><p class="eyebrow" id="dashDate"></p><h1 id="dashGreeting">Welcome</h1><p>Here's how Kimaaya is doing today.</p></div><button class="btn" id="dashNewBtn" type="button">+ New invoice</button></div>
       <div id="numberingNotice"></div>
       <div class="grid4">
-        <div class="stat"><div class="lbl">Outstanding</div><div class="val" id="statOutstanding">₹0</div><div class="sub" id="statOutstandingSub"></div></div>
-        <div class="stat"><div class="lbl">Overdue</div><div class="val" id="statOverdue">₹0</div><div class="sub" id="statOverdueSub"></div></div>
-        <div class="stat"><div class="lbl">Collected</div><div class="val" id="statCollected">₹0</div><div class="sub" id="statCollectedSub"></div></div>
-        <div class="stat"><div class="lbl">Net (collected − expenses)</div><div class="val" id="statNet">₹0</div><div class="sub" id="statNetSub"></div></div>
+        <div class="stat acc-out"><div class="lbl">Outstanding</div><div class="val" id="statOutstanding">₹0</div><div class="sub" id="statOutstandingSub"></div></div>
+        <div class="stat acc-over"><div class="lbl">Overdue</div><div class="val" id="statOverdue">₹0</div><div class="sub" id="statOverdueSub"></div></div>
+        <div class="stat acc-coll"><div class="lbl">Collected</div><div class="val" id="statCollected">₹0</div><div class="sub" id="statCollectedSub"></div></div>
+        <div class="stat acc-net"><div class="lbl">Net (collected − expenses)</div><div class="val" id="statNet">₹0</div><div class="sub" id="statNetSub"></div></div>
       </div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Invoices</h2><button class="btn subtle small" id="viewAllInvoicesBtn" type="button">View all →</button></div>
@@ -775,6 +794,9 @@ function invSeqCompare(a, b) {
 
 /* ================= Dashboard ================= */
 function renderDashboard() {
+  const h = new Date().getHours();
+  $('#dashGreeting').textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  $('#dashDate').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const notice = $('#numberingNotice');
   if (!numberingReady()) {
     notice.innerHTML = '<div class="notice warn"><b>Invoice numbering is not set yet.</b> New invoices cannot be issued until you confirm your last settled invoice number in <a href="#" id="goNumbering">Settings → Invoice numbering</a>. Drafts are fine — they do not use a number.</div>';
@@ -864,6 +886,7 @@ $('#invClearSelBtn').addEventListener('click', () => { state.selectedInvoices.cl
 $('#invStatusFilter').addEventListener('change', renderInvoices);
 $('#invSearch').addEventListener('input', renderInvoices);
 $('#newInvoiceBtn').addEventListener('click', () => openInvoiceForm(null));
+$('#dashNewBtn').addEventListener('click', () => openInvoiceForm(null));
 $('#exportInvoicesBtn').addEventListener('click', () => {
   const rows = [['Invoice', 'Customer', 'Issue date', 'Due date', 'Status', 'Subtotal', 'CGST', 'SGST', 'IGST', 'Total', 'Paid', 'Balance']];
   state.invoices.forEach(i => rows.push([invDisplayNumber(i), i.customer_name || customerName(i.customer_id), i.issue_date, i.due_date || '', displayStatus(i), money2(i.subtotal), money2(i.cgst), money2(i.sgst), money2(i.igst), money2(i.total), money2(paidFor(i.id)), money2(balanceFor(i))]));
