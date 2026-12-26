@@ -258,6 +258,8 @@ tbody tr:hover{background:#FDF9F4}
     <nav class="nav" id="sideNav">
       <button data-view="dashboard" class="active">Dashboard</button>
       <button data-view="invoices">Invoices</button>
+      <button data-view="orders">Orders</button>
+      <button data-view="vendors">Vendors</button>
       <button data-view="customers">Customers</button>
       <button data-view="payments">Payments</button>
       <button data-view="expenses">Expenses</button>
@@ -311,6 +313,36 @@ tbody tr:hover{background:#FDF9F4}
         <button class="btn ghost small" id="invEmailBtn" type="button">Email</button>
         <button class="btn subtle small" id="invClearSelBtn" type="button">Clear</button>
       </div><div id="invoiceList"></div></div>
+    </section>
+
+    <!-- Orders -->
+    <section class="view hidden" id="view-orders">
+      <div class="view-head"><div><h1>Orders</h1><p>Customer jobs to fulfil — what's ordered, what's paid, what's delivered.</p></div>
+        <div class="toolbar">
+          <button class="btn" id="newOrderBtn" type="button">+ New order</button>
+        </div>
+      </div>
+      <div class="card"><div class="tbl"><div id="orderList"></div></div></div>
+    </section>
+
+    <!-- Order detail -->
+    <section class="view hidden" id="view-orderdetail">
+      <div class="view-head"><div><h1 id="odTitle">Order</h1><p>Items, vendors, advances and deliveries for this job.</p></div>
+        <div class="toolbar">
+          <button class="btn subtle" id="odBackBtn" type="button">← Orders</button>
+        </div>
+      </div>
+      <div id="orderDetail"></div>
+    </section>
+
+    <!-- Vendors -->
+    <section class="view hidden" id="view-vendors">
+      <div class="view-head"><div><h1>Vendors</h1><p>Your suppliers across India — who supplies what, and from where.</p></div>
+        <div class="toolbar">
+          <button class="btn" id="newVendorBtn" type="button">+ New vendor</button>
+        </div>
+      </div>
+      <div class="card"><div class="tbl"><div id="vendorList"></div></div></div>
     </section>
 
     <!-- Customers -->
@@ -432,6 +464,8 @@ const state = {
   settings: null,          // app_settings row (id = 1)
   customers: [], invoices: [], items: [], payments: [], expenses: [], savedItems: [],
   purchaseInvoices: [], purchaseItems: [],
+  vendors: [], orders: [], orderItems: [], vendorPayments: [],
+  viewingOrderId: null,
   selectedInvoices: new Set(), selectedPurchases: new Set(), dashPage: 1,
   currentView: 'dashboard',
   editingInvoiceId: null,  // null = new invoice
@@ -615,7 +649,7 @@ $('#signOutBtn').addEventListener('click', async () => {
 
 /* ================= Data loading ================= */
 async function loadAll() {
-  const [s, c, inv, it, pay, exp, si, pi, pii] = await Promise.all([
+  const [s, c, inv, it, pay, exp, si, pi, pii, v, o, oi, vp] = await Promise.all([
     sb.from('app_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('customers').select('*').order('name'),
     sb.from('invoices').select('*').order('issue_date', { ascending: false }),
@@ -625,12 +659,17 @@ async function loadAll() {
     sb.from('saved_items').select('*').order('name'),
     sb.from('purchase_invoices').select('*').order('invoice_date', { ascending: false }),
     sb.from('purchase_invoice_items').select('*'),
+    sb.from('vendors').select('*').order('name'),
+    sb.from('orders').select('*').order('created_at', { ascending: false }),
+    sb.from('order_items').select('*'),
+    sb.from('vendor_payments').select('*').order('payment_date', { ascending: false }),
   ]);
   if (s.error) { toast('Could not load settings: ' + s.error.message); }
   state.settings = s.data || null;
   state.customers = c.data || []; state.invoices = inv.data || [];
   state.items = it.data || []; state.payments = pay.data || [];
   state.expenses = exp.data || []; state.savedItems = si.data || []; state.purchaseInvoices = pi.data || []; state.purchaseItems = pii.data || [];
+  state.vendors = v.data || []; state.orders = o.data || []; state.orderItems = oi.data || []; state.vendorPayments = vp.data || [];
 }
 function itemsFor(invoiceId) { return state.items.filter(i => i.invoice_id === invoiceId); }
 function paymentsFor(invoiceId) { return state.payments.filter(p => p.invoice_id === invoiceId); }
@@ -726,9 +765,9 @@ function showView(name) {
   state.currentView = name;
   $$('.view').forEach(v => v.classList.add('hidden'));
   $('#view-' + name).classList.remove('hidden');
-  $$('#sideNav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  $$('#sideNav button').forEach(b => b.classList.toggle('active', b.dataset.view === name || (name === 'orderdetail' && b.dataset.view === 'orders')));
   if (window.innerWidth <= 900) closeSidebar();
-  ({ dashboard: renderDashboard, invoices: renderInvoices, customers: renderCustomers, payments: renderPayments, expenses: renderExpenses, financials: renderFinancials, settings: fillSettingsForm })[name]();
+  ({ dashboard: renderDashboard, invoices: renderInvoices, orders: renderOrders, orderdetail: renderOrderDetail, vendors: renderVendors, customers: renderCustomers, payments: renderPayments, expenses: renderExpenses, financials: renderFinancials, settings: fillSettingsForm })[name]();
 }
 $$('#sideNav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 $('#viewAllInvoicesBtn').addEventListener('click', () => showView('invoices'));
@@ -749,7 +788,7 @@ $('#collapseBtn').addEventListener('click', () => {
   try { localStorage.setItem('kimaaya_sidebar', 'hidden'); } catch (e) {}
 });
 try { if (window.innerWidth > 900 && localStorage.getItem('kimaaya_sidebar') === 'hidden') document.body.classList.add('sidebar-hidden'); } catch (e) {}
-function renderAll() { renderDashboard(); renderInvoices(); renderCustomers(); renderPayments(); renderExpenses(); renderFinancials(); fillSettingsForm(); }
+function renderAll() { renderDashboard(); renderInvoices(); renderCustomers(); renderPayments(); renderExpenses(); renderFinancials(); fillSettingsForm(); renderOrders(); renderVendors(); if (state.viewingOrderId) renderOrderDetail(); }
 
 
 /* ================= GST ================= */
@@ -1343,6 +1382,215 @@ $('#importCustomersFile').addEventListener('change', async e => {
   e.target.value = '';
 });
 
+/* ================= Orders (fulfilment) =================
+   One customer job (e.g. 100 hampers) -> order_items (what goes in each
+   hamper, who supplies it, what is ordered / delivered) -> vendor_payments
+   (advances and balances per vendor). Vendor payments are tracking only:
+   they do NOT write to expenses — the vendor's bill becomes an expense when
+   its purchase invoice is uploaded, so nothing is counted twice. */
+const ORDER_STATUS = { active: 'In progress', delivered: 'Delivered', cancelled: 'Cancelled' };
+const ORDER_STATUS_CLASS = { active: 'b-sent', delivered: 'b-paid', cancelled: 'b-draft' };
+const ITEM_STATUS = { not_ordered: 'Not ordered', ordered: 'Ordered', partial: 'Partially delivered', delivered: 'Delivered' };
+const ITEM_STATUS_CLASS = { not_ordered: 'b-draft', ordered: 'b-sent', partial: 'b-partial', delivered: 'b-paid' };
+function orderItemsFor(orderId) { return state.orderItems.filter(i => i.order_id === orderId); }
+function vendorName(id) { const v = state.vendors.find(x => x.id === id); return v ? v.name : '—'; }
+function orderTitle(id) { const o = state.orders.find(x => x.id === id); return o ? o.title : '—'; }
+function itemAmount(it) { return round2(Number(it.total_qty || 0) * Number(it.unit_rate || 0)); }
+/* Per-vendor roll-up for one order: items, total cost, paid, pending. */
+function orderVendorTotals(orderId) {
+  const map = {};
+  orderItemsFor(orderId).forEach(it => {
+    const vid = it.vendor_id || '';
+    if (!map[vid]) map[vid] = { vendor_id: it.vendor_id || null, total: 0, items: 0, paid: 0 };
+    map[vid].total = round2(map[vid].total + itemAmount(it));
+    map[vid].items++;
+  });
+  Object.values(map).forEach(v => {
+    if (v.vendor_id) v.paid = round2(state.vendorPayments.filter(p => p.order_id === orderId && p.vendor_id === v.vendor_id).reduce((a, p) => a + Number(p.amount), 0));
+    v.pending = round2(v.total - v.paid);
+  });
+  return Object.values(map);
+}
+function orderFulfilment(orderId) {
+  const items = orderItemsFor(orderId);
+  return { total: items.length, delivered: items.filter(i => i.status === 'delivered').length };
+}
+function renderOrders() {
+  const list = [...state.orders].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  $('#orderList').innerHTML = list.length ? '<table><thead><tr><th>Customer</th><th>Order</th><th class="num">Hampers</th><th>Deliver by</th><th>Status</th><th>Items delivered</th><th class="num">Pending payment</th><th></th></tr></thead><tbody>' +
+    list.map(o => {
+      const f = orderFulfilment(o.id);
+      const pending = round2(orderVendorTotals(o.id).reduce((a, v) => a + v.pending, 0));
+      return '<tr><td>' + esc(customerName(o.customer_id)) + '</td><td><b>' + esc(o.title) + '</b></td><td class="num">' + o.hamper_qty + '</td><td>' + fmtDate(o.delivery_date) + '</td><td><span class="badge ' + ORDER_STATUS_CLASS[o.status] + '">' + ORDER_STATUS[o.status] + '</span></td><td>' + f.delivered + ' / ' + f.total + '</td><td class="num">' + inr(pending) + '</td><td class="num"><button class="btn subtle small" data-view-order="' + o.id + '">Open</button></td></tr>';
+    }).join('') + '</tbody></table>'
+    : '<div class="empty">No orders yet. Create one when a customer places a hamper order — items, vendors, advances and deliveries all hang off it.</div>';
+  $$('#orderList [data-view-order]').forEach(b => b.addEventListener('click', () => { state.viewingOrderId = b.dataset.viewOrder; showView('orderdetail'); }));
+}
+$('#newOrderBtn').addEventListener('click', () => openOrderForm(null));
+$('#odBackBtn').addEventListener('click', () => showView('orders'));
+function openOrderForm(id) {
+  const o = id ? state.orders.find(x => x.id === id) : null;
+  const custOpts = state.customers.map(c => '<option value="' + c.id + '"' + (o && o.customer_id === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('');
+  const invOpts = '<option value="">— No invoice linked —</option>' + state.invoices.filter(i => i.status !== 'draft').map(i => '<option value="' + i.id + '"' + (o && o.invoice_id === i.id ? ' selected' : '') + '>' + esc(i.invoice_number || 'Draft') + ' — ' + esc(i.customer_name || customerName(i.customer_id)) + '</option>').join('');
+  openModal('<h2>' + (o ? 'Edit order' : 'New order') + '</h2><p class="sub">A customer job to fulfil — hampers, items, vendors, advances and deliveries all hang off it.</p>' +
+    '<form id="ordForm" style="display:grid;gap:14px">' +
+    '<div><label>Customer</label><select id="oCust">' + custOpts + '</select></div>' +
+    '<div><label>Order title</label><input id="oTitle" required placeholder="e.g. New Year hampers" value="' + esc(o ? o.title : '') + '"></div>' +
+    '<div class="grid2"><div><label>Hampers (qty)</label><input id="oQty" type="number" min="1" step="1" value="' + (o ? o.hamper_qty : 1) + '"></div>' +
+    '<div><label>Deliver by</label><input id="oDate" type="date" value="' + esc(o && o.delivery_date ? o.delivery_date : '') + '"></div></div>' +
+    '<div class="grid2"><div><label>Status</label><select id="oStatus">' + Object.keys(ORDER_STATUS).map(s => '<option value="' + s + '"' + (o && o.status === s ? ' selected' : '') + '>' + ORDER_STATUS[s] + '</option>').join('') + '</select></div>' +
+    '<div><label>Linked sales invoice</label><select id="oInv">' + invOpts + '</select></div></div>' +
+    '<div><label>Notes</label><textarea id="oNotes" rows="2">' + esc(o ? o.notes || '' : '') + '</textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="oCancel">Cancel</button><button type="submit" class="btn">Save order</button></div></form>');
+  $('#oCancel').addEventListener('click', closeModal);
+  $('#ordForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { customer_id: $('#oCust').value || null, title: $('#oTitle').value.trim(), hamper_qty: Number($('#oQty').value) || 1, delivery_date: $('#oDate').value || null, status: $('#oStatus').value, invoice_id: $('#oInv').value || null, notes: $('#oNotes').value.trim() };
+    if (!row.title) { toast('Order title is required.'); return; }
+    let newId = o ? o.id : null;
+    if (o) { const res = await sb.from('orders').update(row).eq('id', o.id); if (res.error) { toast('Could not save: ' + res.error.message); return; } }
+    else { const res = await sb.from('orders').insert(row).select('id').single(); if (res.error) { toast('Could not save: ' + res.error.message); return; } newId = res.data.id; }
+    await loadAll(); renderAll(); closeModal(); toast('Order saved.');
+    if (newId) { state.viewingOrderId = newId; showView('orderdetail'); }
+  });
+}
+function renderOrderDetail() {
+  const o = state.orders.find(x => x.id === state.viewingOrderId);
+  if (!o) { $('#orderDetail').innerHTML = '<div class="empty">Order not found. Go back to Orders and open one.</div>'; return; }
+  $('#odTitle').textContent = o.title;
+  const items = orderItemsFor(o.id);
+  const f = orderFulfilment(o.id);
+  const vts = orderVendorTotals(o.id);
+  const totalCost = round2(vts.reduce((a, v) => a + v.total, 0));
+  const totalPaid = round2(vts.reduce((a, v) => a + v.paid, 0));
+  const totalPending = round2(totalCost - totalPaid);
+  const inv = o.invoice_id ? state.invoices.find(x => x.id === o.invoice_id) : null;
+  const pays = state.vendorPayments.filter(p => p.order_id === o.id).sort((a, b) => String(b.payment_date || b.created_at || '').localeCompare(String(a.payment_date || a.created_at || '')));
+  const linkedPurchases = state.purchaseInvoices.filter(p => p.order_id === o.id);
+  $('#orderDetail').innerHTML =
+    '<div class="card"><dl class="kv"><dt>Customer</dt><dd>' + esc(customerName(o.customer_id)) + '</dd><dt>Hampers</dt><dd>' + o.hamper_qty + '</dd><dt>Deliver by</dt><dd>' + fmtDate(o.delivery_date) + '</dd><dt>Status</dt><dd><span class="badge ' + ORDER_STATUS_CLASS[o.status] + '">' + ORDER_STATUS[o.status] + '</span></dd><dt>Linked invoice</dt><dd>' + (inv ? esc(inv.invoice_number || 'Draft') + ' — ' + inr(inv.total) : '—') + '</dd><dt>Vendor cost</dt><dd>' + inr(totalCost) + '</dd><dt>Advance paid</dt><dd>' + inr(totalPaid) + '</dd><dt>Pending payment</dt><dd>' + inr(totalPending) + '</dd><dt>Items delivered</dt><dd>' + f.delivered + ' / ' + f.total + '</dd></dl>' +
+    (o.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(o.notes) + '</p>' : '') +
+    '<div class="toolbar" style="margin-top:14px"><button class="btn subtle small" id="odEditBtn" type="button">Edit order</button><button class="btn ghost small" id="odDelBtn" type="button">Delete order</button></div></div>' +
+    '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Items in each hamper</h2><button class="btn small" id="odAddItemBtn" type="button">+ Add item</button></div>' +
+    '<div class="tbl">' + (items.length ? '<table><thead><tr><th>Item</th><th class="num">Per hamper</th><th class="num">Total qty</th><th>Vendor</th><th class="num">Rate</th><th class="num">Amount</th><th>Status</th><th class="num">Received</th><th>Due</th><th></th></tr></thead><tbody>' +
+      items.map(it => '<tr><td><b>' + esc(it.description) + '</b></td><td class="num">' + it.qty_per_hamper + '</td><td class="num">' + it.total_qty + '</td><td>' + esc(vendorName(it.vendor_id)) + '</td><td class="num">' + inr(it.unit_rate) + '</td><td class="num">' + inr(itemAmount(it)) + '</td><td><span class="badge ' + ITEM_STATUS_CLASS[it.status] + '">' + ITEM_STATUS[it.status] + '</span></td><td class="num">' + it.received_qty + ' / ' + it.total_qty + '</td><td>' + fmtDate(it.expected_delivery_date) + '</td><td class="num"><button class="btn subtle small" data-edit-item="' + it.id + '">Edit</button> <button class="btn subtle small" data-del-item="' + it.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
+      : '<div class="empty">No items yet. Add the 5–6 things that go in each hamper — total quantities work out from the hamper count.</div>') + '</div></div>' +
+    '<div class="card"><h2 style="margin-bottom:12px">Vendors for this order</h2>' +
+    '<div class="tbl">' + (vts.length ? '<table><thead><tr><th>Vendor</th><th class="num">Items</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Pending</th><th></th></tr></thead><tbody>' +
+      vts.map(v => '<tr><td><b>' + esc(vendorName(v.vendor_id)) + '</b>' + (v.vendor_id ? '' : ' <span class="muted small">(no vendor assigned yet)</span>') + '</td><td class="num">' + v.items + '</td><td class="num">' + inr(v.total) + '</td><td class="num">' + inr(v.paid) + '</td><td class="num">' + inr(v.pending) + '</td><td class="num">' + (v.vendor_id ? '<button class="btn subtle small" data-pay-vendor="' + v.vendor_id + '">Record payment</button>' : '') + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="empty">No vendors yet — assign a vendor to an item above.</div>') + '</div>' +
+    '<p class="small muted" style="margin-top:10px">Advances tracked here don’t add to Expenses — the vendor’s bill is recorded as an expense when its purchase invoice is uploaded, so nothing is counted twice.</p></div>' +
+    '<div class="card"><h2 style="margin-bottom:12px">Vendor payments</h2>' +
+    (pays.length ? '<div class="tbl"><table><thead><tr><th>Date</th><th>Vendor</th><th>Type</th><th>Mode</th><th>Notes</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
+      pays.map(p => '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(vendorName(p.vendor_id)) + '</td><td>' + (p.type === 'balance' ? 'Balance' : 'Advance') + '</td><td>' + esc(p.mode || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td class="num"><button class="btn subtle small" data-del-vpay="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="empty">No vendor payments recorded yet for this order.</div>') + '</div>' +
+    '<div class="card"><h2 style="margin-bottom:12px">Linked purchase invoices</h2>' +
+    (linkedPurchases.length ? '<div class="tbl"><table><thead><tr><th>Invoice</th><th>Seller</th><th>Date</th><th class="num">Total</th></tr></thead><tbody>' +
+      linkedPurchases.map(p => '<tr><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.total) + '</td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="empty">No purchase invoices linked to this order yet. Link one when you upload a supplier bill from Expenses.</div>') + '</div>';
+  $('#odEditBtn').addEventListener('click', () => openOrderForm(o.id));
+  $('#odDelBtn').addEventListener('click', async () => {
+    if (!confirm('Delete this order? Its items and vendor payments go with it. Invoices and expenses are not affected.')) return;
+    const { error } = await sb.from('orders').delete().eq('id', o.id);
+    if (error) { toast('Could not delete: ' + error.message); return; }
+    state.viewingOrderId = null; await loadAll(); renderAll(); showView('orders'); toast('Order deleted.');
+  });
+  $('#odAddItemBtn').addEventListener('click', () => openOrderItemForm(o.id, null));
+  $$('#orderDetail [data-edit-item]').forEach(b => b.addEventListener('click', () => openOrderItemForm(o.id, b.dataset.editItem)));
+  $$('#orderDetail [data-del-item]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Delete this item?')) return;
+    const { error } = await sb.from('order_items').delete().eq('id', b.dataset.delItem);
+    if (error) { toast('Could not delete: ' + error.message); return; }
+    await loadAll(); renderAll(); toast('Item deleted.');
+  }));
+  $$('#orderDetail [data-pay-vendor]').forEach(b => b.addEventListener('click', () => openVendorPaymentForm(o.id, b.dataset.payVendor)));
+  $$('#orderDetail [data-del-vpay]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Delete this vendor payment?')) return;
+    const { error } = await sb.from('vendor_payments').delete().eq('id', b.dataset.delVpay);
+    if (error) { toast('Could not delete: ' + error.message); return; }
+    await loadAll(); renderAll(); toast('Vendor payment deleted.');
+  }));
+}
+function openOrderItemForm(orderId, itemId) {
+  const o = state.orders.find(x => x.id === orderId); if (!o) return;
+  const it = itemId ? state.orderItems.find(x => x.id === itemId) : null;
+  const vOpts = '<option value="">— No vendor yet —</option>' + state.vendors.map(v => '<option value="' + v.id + '"' + (it && it.vendor_id === v.id ? ' selected' : '') + '>' + esc(v.name) + (v.location ? ' — ' + esc(v.location) : '') + '</option>').join('');
+  openModal('<h2>' + (it ? 'Edit item' : 'Add item') + '</h2><p class="sub">' + esc(o.title) + ' — ' + o.hamper_qty + ' hamper(s). Total quantity works out from “per hamper”.</p>' +
+    '<form id="oiForm" style="display:grid;gap:14px">' +
+    '<div><label>Item description</label><input id="oiDesc" required placeholder="e.g. Ceramic mug" value="' + esc(it ? it.description : '') + '"></div>' +
+    '<div class="grid3"><div><label>Qty per hamper</label><input id="oiPer" type="number" min="0" step="0.01" value="' + (it ? it.qty_per_hamper : 1) + '"></div>' +
+    '<div><label>Total qty</label><input id="oiTotal" type="number" min="0" step="0.01" value="' + (it ? it.total_qty : o.hamper_qty) + '"></div>' +
+    '<div><label>Unit rate (₹)</label><input id="oiRate" type="number" min="0" step="0.01" value="' + (it ? it.unit_rate : '') + '"></div></div>' +
+    '<div class="grid2"><div><label>Vendor</label><select id="oiVendor">' + vOpts + '</select></div>' +
+    '<div><label>Status</label><select id="oiStatus">' + Object.keys(ITEM_STATUS).map(s => '<option value="' + s + '"' + (it && it.status === s ? ' selected' : '') + '>' + ITEM_STATUS[s] + '</option>').join('') + '</select></div></div>' +
+    '<div class="grid2"><div><label>Received qty</label><input id="oiRecv" type="number" min="0" step="0.01" value="' + (it ? it.received_qty : 0) + '"></div>' +
+    '<div><label>Expected delivery</label><input id="oiDue" type="date" value="' + esc(it && it.expected_delivery_date ? it.expected_delivery_date : '') + '"></div></div>' +
+    '<div><label>Notes</label><textarea id="oiNotes" rows="2">' + esc(it ? it.notes || '' : '') + '</textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="oiCancel">Cancel</button><button type="submit" class="btn">Save item</button></div></form>');
+  $('#oiCancel').addEventListener('click', closeModal);
+  $('#oiPer').addEventListener('input', () => { $('#oiTotal').value = round2((Number($('#oiPer').value) || 0) * Number(o.hamper_qty)); });
+  $('#oiForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { order_id: orderId, description: $('#oiDesc').value.trim(), qty_per_hamper: Number($('#oiPer').value) || 0, total_qty: Number($('#oiTotal').value) || 0, vendor_id: $('#oiVendor').value || null, unit_rate: round2(Number($('#oiRate').value) || 0), status: $('#oiStatus').value, received_qty: Number($('#oiRecv').value) || 0, expected_delivery_date: $('#oiDue').value || null, notes: $('#oiNotes').value.trim() };
+    if (!row.description) { toast('Item description is required.'); return; }
+    const res = it ? await sb.from('order_items').update(row).eq('id', it.id) : await sb.from('order_items').insert(row);
+    if (res.error) { toast('Could not save: ' + res.error.message); return; }
+    await loadAll(); renderAll(); closeModal(); toast('Item saved.');
+  });
+}
+function openVendorPaymentForm(orderId, vendorId) {
+  const o = state.orders.find(x => x.id === orderId); if (!o) return;
+  const vts = orderVendorTotals(orderId).filter(v => v.vendor_id);
+  if (!vts.length) { toast('Add an item with a vendor first.'); return; }
+  const vOpts = vts.map(v => '<option value="' + v.vendor_id + '"' + (vendorId === v.vendor_id ? ' selected' : '') + '>' + esc(vendorName(v.vendor_id)) + ' — pending ' + inr(v.pending) + '</option>').join('');
+  openModal('<h2>Record vendor payment</h2><p class="sub">' + esc(o.title) + ' — advance or balance against a vendor for this order.</p>' +
+    '<form id="vpForm" style="display:grid;gap:14px">' +
+    '<div><label>Vendor</label><select id="vpVendor">' + vOpts + '</select></div>' +
+    '<div class="grid3"><div><label>Date</label><input id="vpDate" type="date" value="' + todayISO() + '"></div>' +
+    '<div><label>Amount (₹)</label><input id="vpAmt" type="number" min="0.01" step="0.01" required></div>' +
+    '<div><label>Type</label><select id="vpType"><option value="advance">Advance</option><option value="balance">Balance</option></select></div></div>' +
+    '<div><label>Mode</label><select id="vpMode"><option>UPI</option><option>Bank transfer</option><option>Cash</option><option>Other</option></select></div>' +
+    '<div><label>Notes</label><textarea id="vpNotes" rows="2"></textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="vpCancel">Cancel</button><button type="submit" class="btn">Save payment</button></div></form>');
+  $('#vpCancel').addEventListener('click', closeModal);
+  $('#vpForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { order_id: orderId, vendor_id: $('#vpVendor').value, payment_date: $('#vpDate').value || todayISO(), amount: round2(Number($('#vpAmt').value)), type: $('#vpType').value, mode: $('#vpMode').value, notes: $('#vpNotes').value.trim() };
+    if (!row.amount) { toast('Enter an amount.'); return; }
+    const { error } = await sb.from('vendor_payments').insert(row);
+    if (error) { toast('Could not save: ' + error.message); return; }
+    await loadAll(); renderAll(); closeModal(); toast('Vendor payment recorded.');
+  });
+}
+function renderVendors() {
+  $('#vendorList').innerHTML = state.vendors.length ? '<table><thead><tr><th>Name</th><th>Location</th><th>Phone</th><th>Email</th><th>Supplies</th><th></th></tr></thead><tbody>' +
+    state.vendors.map(v => '<tr><td><b>' + esc(v.name) + '</b></td><td>' + esc(v.location || '—') + '</td><td>' + esc(v.phone || '—') + '</td><td>' + esc(v.email || '—') + '</td><td>' + esc(v.supplies || '—') + '</td><td class="num"><button class="btn subtle small" data-edit-vendor="' + v.id + '">Edit</button></td></tr>').join('') + '</tbody></table>'
+    : '<div class="empty">No vendors yet. Add the suppliers you buy hamper items from — each with their location, so the right vendor is a tap away when you build an order.</div>';
+  $$('#vendorList [data-edit-vendor]').forEach(b => b.addEventListener('click', () => openVendorForm(b.dataset.editVendor)));
+}
+$('#newVendorBtn').addEventListener('click', () => openVendorForm(null));
+function openVendorForm(id) {
+  const v = id ? state.vendors.find(x => x.id === id) : null;
+  openModal('<h2>' + (v ? 'Edit vendor' : 'New vendor') + '</h2><p class="sub">A supplier you buy hamper items from.</p>' +
+    '<form id="venForm" style="display:grid;gap:14px">' +
+    '<div><label>Name</label><input id="vName" required value="' + esc(v ? v.name : '') + '"></div>' +
+    '<div class="grid2"><div><label>Location</label><input id="vLoc" placeholder="e.g. Delhi, Jaipur, Mumbai" value="' + esc(v ? v.location || '' : '') + '"></div>' +
+    '<div><label>Phone</label><input id="vPhone" value="' + esc(v ? v.phone || '' : '') + '"></div></div>' +
+    '<div><label>Email</label><input id="vEmail" type="email" value="' + esc(v ? v.email || '' : '') + '"></div>' +
+    '<div><label>Supplies (what they sell you)</label><input id="vSupplies" placeholder="e.g. Mugs, diaries, packaging" value="' + esc(v ? v.supplies || '' : '') + '"></div>' +
+    '<div><label>Notes</label><textarea id="vNotes" rows="2">' + esc(v ? v.notes || '' : '') + '</textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="vCancel">Cancel</button><button type="submit" class="btn">Save vendor</button></div></form>');
+  $('#vCancel').addEventListener('click', closeModal);
+  $('#venForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { name: $('#vName').value.trim(), location: $('#vLoc').value.trim(), phone: $('#vPhone').value.trim(), email: $('#vEmail').value.trim(), supplies: $('#vSupplies').value.trim(), notes: $('#vNotes').value.trim() };
+    if (!row.name) { toast('Name is required.'); return; }
+    const res = v ? await sb.from('vendors').update(row).eq('id', v.id) : await sb.from('vendors').insert(row);
+    if (res.error) { toast('Could not save: ' + res.error.message); return; }
+    await loadAll(); renderAll(); closeModal(); toast('Vendor saved.');
+  });
+}
+
 /* ================= Payments ================= */
 function renderPayments() {
   $('#paymentList').innerHTML = state.payments.length ? '<table><thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Method</th><th>Notes</th><th class="num">Amount</th></tr></thead><tbody>' +
@@ -1440,8 +1688,8 @@ function purchaseItemsFor(id) { return state.purchaseItems.filter(i => i.purchas
 function renderPurchases() {
   const list = [...state.purchaseInvoices].sort((a, b) => String(b.invoice_date || b.created_at || '').localeCompare(String(a.invoice_date || a.created_at || '')));
   const allChecked = list.length > 0 && list.every(p => state.selectedPurchases.has(p.id));
-  $('#purchaseList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="purSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Seller</th><th>Date</th><th class="num">GST</th><th class="num">Total</th><th></th></tr></thead><tbody>' +
-    list.map(p => '<tr><td><input type="checkbox" class="pur-sel" data-id="' + p.id + '"' + (state.selectedPurchases.has(p.id) ? ' checked' : '') + ' aria-label="Select purchase invoice"></td><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.gst_amount) + '</td><td class="num">' + inr(p.total) + '</td><td class="num"><button class="btn subtle small" data-view-pur="' + p.id + '">View</button> <button class="btn subtle small" data-del-pur="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
+  $('#purchaseList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="purSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Seller</th><th>Order</th><th>Date</th><th class="num">GST</th><th class="num">Total</th><th></th></tr></thead><tbody>' +
+    list.map(p => '<tr><td><input type="checkbox" class="pur-sel" data-id="' + p.id + '"' + (state.selectedPurchases.has(p.id) ? ' checked' : '') + ' aria-label="Select purchase invoice"></td><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + esc(p.order_id ? orderTitle(p.order_id) : '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.gst_amount) + '</td><td class="num">' + inr(p.total) + '</td><td class="num"><button class="btn subtle small" data-view-pur="' + p.id + '">View</button> <button class="btn subtle small" data-del-pur="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No purchase invoices yet. Upload a supplier invoice and its details will be captured here.</div>';
   const selAll = $('#purSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(p => { if (selAll.checked) state.selectedPurchases.add(p.id); else state.selectedPurchases.delete(p.id); }); renderPurchases(); });
   $$('#purchaseList .pur-sel').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) state.selectedPurchases.add(cb.dataset.id); else state.selectedPurchases.delete(cb.dataset.id); updatePurchaseSelBar(); syncPurSelBoxes(); }));
@@ -1488,7 +1736,7 @@ function openPurchaseDetail(id) {
   const p = state.purchaseInvoices.find(x => x.id === id); if (!p) return;
   const items = purchaseItemsFor(id);
   openModal('<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h2 style="margin:0">Purchase invoice</h2><button class="btn subtle small" id="purClose">Close</button></div>' +
-    '<dl class="kv"><dt>Seller</dt><dd>' + esc(p.seller_name || '—') + '</dd><dt>Seller GSTIN</dt><dd>' + esc(p.seller_gstin || '—') + '</dd><dt>Invoice number</dt><dd>' + esc(p.invoice_number || '—') + '</dd><dt>Invoice date</dt><dd>' + fmtDate(p.invoice_date) + '</dd><dt>File</dt><dd>' + esc(p.file_name || '—') + '</dd></dl>' +
+    '<dl class="kv"><dt>Seller</dt><dd>' + esc(p.seller_name || '—') + '</dd><dt>Seller GSTIN</dt><dd>' + esc(p.seller_gstin || '—') + '</dd><dt>Invoice number</dt><dd>' + esc(p.invoice_number || '—') + '</dd><dt>Invoice date</dt><dd>' + fmtDate(p.invoice_date) + '</dd><dt>File</dt><dd>' + esc(p.file_name || '—') + '</dd>' + (p.order_id ? '<dt>Linked order</dt><dd>' + esc(orderTitle(p.order_id)) + '</dd>' : '') + '</dl>' +
     (items.length ? '<table style="margin-top:14px"><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' + items.map(i => '<tr><td>' + esc(i.description) + '</td><td class="num">' + i.qty + '</td><td class="num">' + inr(i.rate) + '</td><td class="num">' + inr(i.amount) + '</td></tr>').join('') + '</tbody></table>' : '') +
     '<div style="display:flex;justify-content:flex-end;margin-top:14px"><div class="totals"><div class="row"><span>Taxable value</span><span>' + inr(p.subtotal) + '</span></div><div class="row"><span>GST</span><span>' + inr(p.gst_amount) + '</span></div><div class="row grand"><span>Total</span><span>' + inr(p.total) + '</span></div></div></div>' +
     (p.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(p.notes) + '</p>' : '') +
@@ -1571,6 +1819,8 @@ function openPurchaseReview(file, p) {
     '<div class="grid2"><div><label>Taxable value (₹)</label><input id="puSub" type="number" min="0" step="0.01" value="' + (p.subtotal || '') + '"></div>' +
     '<div><label>GST (₹)</label><input id="puGst" type="number" min="0" step="0.01" value="' + (p.gst || '') + '"></div></div>' +
     '<div><label>Items (one per line: description | qty | rate | amount)</label><textarea id="puItems" rows="4">' + esc(p.items.map(i => i.description + ' | ' + i.qty + ' | ' + i.rate + ' | ' + i.amount).join('\n')) + '</textarea></div>' +
+    '<div class="grid2"><div><label>Link to order (optional)</label><select id="puOrder"><option value="">— None —</option>' + state.orders.map(x => '<option value="' + x.id + '">' + esc(x.title) + ' — ' + esc(customerName(x.customer_id)) + '</option>').join('') + '</select></div>' +
+    '<div><label>Vendor (optional)</label><select id="puVendor"><option value="">— None —</option>' + state.vendors.map(v => '<option value="' + v.id + '">' + esc(v.name) + (v.location ? ' — ' + esc(v.location) : '') + '</option>').join('') + '</select></div></div>' +
     '<div><label>Notes</label><textarea id="puNotes" rows="2"></textarea></div>' +
     '<div class="actions"><button type="button" class="btn subtle" id="puCancel">Cancel</button><button type="submit" class="btn">Save purchase invoice</button></div></form>');
   $('#puCancel').addEventListener('click', closeModal);
@@ -1591,6 +1841,7 @@ function openPurchaseReview(file, p) {
       invoice_date: $('#puDate').value || null,
       subtotal: sub, gst_amount: gst, total,
       file_name: file.name, notes: $('#puNotes').value.trim(),
+      order_id: $('#puOrder').value || null, vendor_id: $('#puVendor').value || null,
     }).select('id').single();
     if (error) { toast('Could not save: ' + error.message); return; }
     const pid = data.id;
