@@ -1616,15 +1616,16 @@ $('#scanCardFile').addEventListener('change', async e => {
   if (!file) return;
   toast('Reading the card…');
   try {
-    const text = await extractPurchaseText(file);
+    const text = await extractPurchaseText(file, 'card');
     openCardReview(file, parseCardText(text));
   } catch (err) { toast('Could not read that card: ' + (err && err.message ? err.message : 'try a clearer photo.')); }
 });
-/* Read a visiting card's text into vendor fields. Heuristic: email, phone,
-   website and pincode lines are matched by pattern; lines saying what the
-   business does become categories; the first leftover lines are the
-   person's name and the company. Everything is corrected on the review
-   screen before saving. */
+/* Read a visiting card's text into vendor fields. Pass 1: email, phone,
+   website and pincode lines are matched by pattern. Pass 2: the first
+   leftover lines are the person's name and the company — a line is only
+   treated as categories if it says what the business does ("Mfrs. of…",
+   "Deals in…") or lists several items. Everything is corrected on the
+   review screen before saving. */
 const CARD_CAT_WORDS = ['manufacturer', 'manufacturers', 'supplier', 'suppliers', 'trader', 'traders', 'dealer', 'dealers', 'wholesaler', 'wholesale', 'exporter', 'exporters', 'deals in', 'deal in', 'mfr', 'mfrs', 'products', 'gift', 'gifts', 'hamper', 'hampers', 'mug', 'mugs', 'diary', 'diaries', 'stationery', 'packaging', 'bags', 'bottle', 'bottles', 'apparel', 'printing', 'merchandise', 'souvenir', 'souvenirs', 'corporate'];
 function parseCardText(text) {
   const t = String(text || '');
@@ -1635,21 +1636,28 @@ function parseCardText(text) {
   const phoneMs = [...t.matchAll(/(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}/g)].map(m => m[0].replace(/\D/g, ''));
   const nums = phoneMs.map(d => { if (d.length === 11 && d.startsWith('0')) return d.slice(1); if (d.length === 12 && d.startsWith('91')) return d.slice(2); return d; }).filter(d => d.length === 10);
   if (nums.length) out.phone = nums[0];
-  const webM = t.match(/(?:www\.)?[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/i);
-  if (webM && !(out.email && out.email.includes(webM[0]))) out.website = webM[0];
+  /* Website: prefer a www. address; a bare domain must not be the one
+     inside the email address, or the website is missed and the line
+     lands in categories. */
+  const webWww = t.match(/www\.[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/i);
+  if (webWww) out.website = webWww[0];
+  else {
+    const webBare = [...t.matchAll(/[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/gi)].map(m => m[0]).find(w => !(out.email && out.email.includes(w)));
+    if (webBare) out.website = webBare;
+  }
   const used = new Set();
   const isContactLine = l => (out.email && l.includes(out.email)) || nums.some(n => l.replace(/\D/g, '').includes(n)) || (out.website && l.toLowerCase().includes(out.website.toLowerCase()));
-  const cats = [];
   lines.forEach(l => {
-    const low = l.toLowerCase();
     if (isContactLine(l)) { used.add(l); return; }
-    if (/\b\d{6}\b/.test(l)) { if (!out.location) out.location = l; used.add(l); return; }
-    if (CARD_CAT_WORDS.some(w => low.includes(w))) { cats.push(l.replace(/^(deals?\s+in|we\s+deal\s+in|mfrs?\.?\s*(of)?|manufacturers?\s*(of)?)\s*:?\s*/i, '').trim()); used.add(l); return; }
+    if (/\b\d{6}\b/.test(l)) { if (!out.location) out.location = l; used.add(l); }
   });
-  out.categories = cats.filter(Boolean).join(', ');
+  const isCatish = l => /^(deals?\s+in|we\s+deal\s+in|mfrs?\.?|manufacturers?|suppliers?|traders?|dealers?|wholesalers?|exporters?)\b/i.test(l) || l.includes(',');
   const rest = lines.filter(l => !used.has(l));
-  if (rest.length) out.name = rest[0];
-  if (rest.length > 1) out.company = rest[1];
+  let idx = 0;
+  if (rest.length) out.name = rest[idx++];
+  if (idx < rest.length && !isCatish(rest[idx])) out.company = rest[idx++];
+  const catLines = rest.slice(idx).filter(l => isCatish(l) || CARD_CAT_WORDS.some(w => l.toLowerCase().includes(w)));
+  out.categories = catLines.map(l => l.replace(/^(deals?\s+in|we\s+deal\s+in|mfrs?\.?\s*(of)?|manufacturers?\s*(of)?)\s*:?\s*/i, '').trim()).filter(Boolean).join(', ');
   return out;
 }
 function openCardReview(file, p) {
@@ -1903,7 +1911,7 @@ function normaliseDate(s) {
   let y = parseInt(m[3], 10); if (y < 100) y += 2000;
   return y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
 }
-async function extractPurchaseText(file) {
+async function extractPurchaseText(file, label) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
     const pdfjsLib = window.pdfjsLib;
@@ -1918,7 +1926,7 @@ async function extractPurchaseText(file) {
     return text;
   }
   await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-  toast('Reading the invoice image — this can take a few seconds…');
+  toast('Reading the ' + (label || 'invoice') + ' image — this can take a few seconds…');
   const res = await window.Tesseract.recognize(file, 'eng');
   return res.data.text || '';
 }
