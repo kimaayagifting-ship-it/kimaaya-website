@@ -339,10 +339,14 @@ tbody tr:hover{background:#FDF9F4}
     <section class="view hidden" id="view-vendors">
       <div class="view-head"><div><h1>Vendors</h1><p>Your suppliers across India — who supplies what, and from where.</p></div>
         <div class="toolbar">
+          <button class="btn subtle" id="scanCardBtn" type="button">Scan visiting card</button>
+          <input type="file" id="scanCardFile" accept="image/*" class="hidden">
           <button class="btn" id="newVendorBtn" type="button">+ New vendor</button>
         </div>
       </div>
-      <div class="card"><div class="tbl"><div id="vendorList"></div></div></div>
+      <div class="card"><div class="toolbar" style="margin-bottom:12px">
+        <input id="vendorSearch" type="search" placeholder="Search name, category or place…" style="min-width:220px">
+      </div><div class="tbl"><div id="vendorList"></div></div></div>
     </section>
 
     <!-- Customers -->
@@ -1522,12 +1526,33 @@ function openOrderItemForm(orderId, itemId) {
     '<div><label>Unit rate (₹)</label><input id="oiRate" type="number" min="0" step="0.01" value="' + (it ? it.unit_rate : '') + '"></div></div>' +
     '<div class="grid2"><div><label>Vendor</label><select id="oiVendor">' + vOpts + '</select></div>' +
     '<div><label>Status</label><select id="oiStatus">' + Object.keys(ITEM_STATUS).map(s => '<option value="' + s + '"' + (it && it.status === s ? ' selected' : '') + '>' + ITEM_STATUS[s] + '</option>').join('') + '</select></div></div>' +
+    '<div id="oiSuggest"></div>' +
     '<div class="grid2"><div><label>Received qty</label><input id="oiRecv" type="number" min="0" step="0.01" value="' + (it ? it.received_qty : 0) + '"></div>' +
     '<div><label>Expected delivery</label><input id="oiDue" type="date" value="' + esc(it && it.expected_delivery_date ? it.expected_delivery_date : '') + '"></div></div>' +
     '<div><label>Notes</label><textarea id="oiNotes" rows="2">' + esc(it ? it.notes || '' : '') + '</textarea></div>' +
     '<div class="actions"><button type="button" class="btn subtle" id="oiCancel">Cancel</button><button type="submit" class="btn">Save item</button></div></form>');
   $('#oiCancel').addEventListener('click', closeModal);
   $('#oiPer').addEventListener('input', () => { $('#oiTotal').value = round2((Number($('#oiPer').value) || 0) * Number(o.hamper_qty)); });
+  /* Compare while ordering: vendors whose categories match what is typed,
+     with the last rate paid to each, so the pick is made here. */
+  function renderOiSuggest() {
+    const desc = ($('#oiDesc').value || '').trim().toLowerCase();
+    const box = $('#oiSuggest'); if (!box) return;
+    if (desc.length < 3) { box.innerHTML = ''; return; }
+    const words = desc.split(/[^a-z0-9]+/).filter(w => w.length > 2);
+    const scored = state.vendors.map(v => {
+      const cats = (v.supplies || '').toLowerCase();
+      if (!words.some(w => cats.includes(w))) return null;
+      const past = state.orderItems.filter(i => i.vendor_id === v.id && words.some(w => (i.description || '').toLowerCase().includes(w)))
+        .map(i => ({ i, d: (state.orders.find(x => x.id === i.order_id) || {}).created_at || '' }))
+        .sort((a, b) => String(b.d).localeCompare(String(a.d)));
+      return { v, lastRate: past.length ? past[0].i.unit_rate : null };
+    }).filter(Boolean).slice(0, 4);
+    box.innerHTML = scored.length ? '<p class="small muted" style="margin-bottom:6px">Vendors who supply this:</p>' + scored.map(s => '<button type="button" class="btn ghost small" data-sug-vendor="' + s.v.id + '" data-sug-rate="' + (s.lastRate != null ? s.lastRate : '') + '" style="margin:0 6px 6px 0">' + esc(s.v.name) + (s.v.location ? ' — ' + esc(s.v.location) : '') + (s.lastRate != null ? ' · last ' + inr(s.lastRate) : '') + (s.v.lead_time_days != null ? ' · ' + s.v.lead_time_days + ' days' : '') + '</button>').join('') : '';
+    $$('#oiSuggest [data-sug-vendor]').forEach(b => b.addEventListener('click', () => { $('#oiVendor').value = b.dataset.sugVendor; if (b.dataset.sugRate !== '') $('#oiRate').value = b.dataset.sugRate; }));
+  }
+  $('#oiDesc').addEventListener('input', renderOiSuggest);
+  renderOiSuggest();
   $('#oiForm').addEventListener('submit', async e => {
     e.preventDefault();
     const row = { order_id: orderId, description: $('#oiDesc').value.trim(), qty_per_hamper: Number($('#oiPer').value) || 0, total_qty: Number($('#oiTotal').value) || 0, vendor_id: $('#oiVendor').value || null, unit_rate: round2(Number($('#oiRate').value) || 0), status: $('#oiStatus').value, received_qty: Number($('#oiRecv').value) || 0, expected_delivery_date: $('#oiDue').value || null, notes: $('#oiNotes').value.trim() };
@@ -1561,32 +1586,151 @@ function openVendorPaymentForm(orderId, vendorId) {
     await loadAll(); renderAll(); closeModal(); toast('Vendor payment recorded.');
   });
 }
+/* WhatsApp: normalise an Indian number to wa.me form (91 + 10 digits). */
+function waNumber(n) {
+  let d = String(n || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  return (d.length === 10 && /^[6-9]/.test(d)) ? '91' + d : '';
+}
+function waLink(n) { const d = waNumber(n); return d ? 'https://wa.me/' + d : ''; }
+function vendorWa(v) { return v.whatsapp || v.phone || ''; }
 function renderVendors() {
-  $('#vendorList').innerHTML = state.vendors.length ? '<table><thead><tr><th>Name</th><th>Location</th><th>Phone</th><th>Email</th><th>Supplies</th><th></th></tr></thead><tbody>' +
-    state.vendors.map(v => '<tr><td><b>' + esc(v.name) + '</b></td><td>' + esc(v.location || '—') + '</td><td>' + esc(v.phone || '—') + '</td><td>' + esc(v.email || '—') + '</td><td>' + esc(v.supplies || '—') + '</td><td class="num"><button class="btn subtle small" data-edit-vendor="' + v.id + '">Edit</button></td></tr>').join('') + '</tbody></table>'
-    : '<div class="empty">No vendors yet. Add the suppliers you buy hamper items from — each with their location, so the right vendor is a tap away when you build an order.</div>';
+  const q = ($('#vendorSearch').value || '').trim().toLowerCase();
+  const list = state.vendors.filter(v => !q || [v.name, v.company, v.supplies, v.location, v.phone, v.email].join(' ').toLowerCase().includes(q));
+  $('#vendorList').innerHTML = list.length ? '<table><thead><tr><th>Vendor</th><th>Categories</th><th>Location</th><th>Contact</th><th>Lead / Min order</th><th></th></tr></thead><tbody>' +
+    list.map(v => {
+      const wa = waLink(vendorWa(v));
+      const contact = (v.phone ? '<a href="tel:' + esc(v.phone.replace(/[\s-]/g, '')) + '">' + esc(v.phone) + '</a>' : '—') + (wa ? ' <a class="btn ghost small" href="' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : '');
+      return '<tr><td><b>' + esc(v.name) + '</b>' + (v.company ? '<br><span class="muted small">' + esc(v.company) + '</span>' : '') + '</td><td>' + esc(v.supplies || '—') + '</td><td>' + esc(v.location || '—') + '</td><td>' + contact + '</td><td>' + (v.lead_time_days != null ? v.lead_time_days + ' days' : '—') + (v.min_order_qty != null ? ' / min ' + v.min_order_qty : '') + '</td><td class="num"><button class="btn subtle small" data-view-vendor="' + v.id + '">View</button> <button class="btn subtle small" data-edit-vendor="' + v.id + '">Edit</button></td></tr>';
+    }).join('') + '</tbody></table>'
+    : '<div class="empty">' + (state.vendors.length ? 'No vendors match that search.' : 'No vendors yet. Scan a visiting card or add one manually — each with their location and categories, so the right vendor is a tap away when you build an order.') + '</div>';
   $$('#vendorList [data-edit-vendor]').forEach(b => b.addEventListener('click', () => openVendorForm(b.dataset.editVendor)));
+  $$('#vendorList [data-view-vendor]').forEach(b => b.addEventListener('click', () => openVendorDetail(b.dataset.viewVendor)));
 }
 $('#newVendorBtn').addEventListener('click', () => openVendorForm(null));
+$('#vendorSearch').addEventListener('input', renderVendors);
+$('#scanCardBtn').addEventListener('click', () => $('#scanCardFile').click());
+$('#scanCardFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  toast('Reading the card…');
+  try {
+    const text = await extractPurchaseText(file);
+    openCardReview(file, parseCardText(text));
+  } catch (err) { toast('Could not read that card: ' + (err && err.message ? err.message : 'try a clearer photo.')); }
+});
+/* Read a visiting card's text into vendor fields. Heuristic: email, phone,
+   website and pincode lines are matched by pattern; lines saying what the
+   business does become categories; the first leftover lines are the
+   person's name and the company. Everything is corrected on the review
+   screen before saving. */
+const CARD_CAT_WORDS = ['manufacturer', 'manufacturers', 'supplier', 'suppliers', 'trader', 'traders', 'dealer', 'dealers', 'wholesaler', 'wholesale', 'exporter', 'exporters', 'deals in', 'deal in', 'mfr', 'mfrs', 'products', 'gift', 'gifts', 'hamper', 'hampers', 'mug', 'mugs', 'diary', 'diaries', 'stationery', 'packaging', 'bags', 'bottle', 'bottles', 'apparel', 'printing', 'merchandise', 'souvenir', 'souvenirs', 'corporate'];
+function parseCardText(text) {
+  const t = String(text || '');
+  const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
+  const out = { name: '', company: '', phone: '', email: '', website: '', location: '', categories: '' };
+  const emailM = t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  if (emailM) out.email = emailM[0];
+  const phoneMs = [...t.matchAll(/(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}/g)].map(m => m[0].replace(/\D/g, ''));
+  const nums = phoneMs.map(d => { if (d.length === 11 && d.startsWith('0')) return d.slice(1); if (d.length === 12 && d.startsWith('91')) return d.slice(2); return d; }).filter(d => d.length === 10);
+  if (nums.length) out.phone = nums[0];
+  const webM = t.match(/(?:www\.)?[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/i);
+  if (webM && !(out.email && out.email.includes(webM[0]))) out.website = webM[0];
+  const used = new Set();
+  const isContactLine = l => (out.email && l.includes(out.email)) || nums.some(n => l.replace(/\D/g, '').includes(n)) || (out.website && l.toLowerCase().includes(out.website.toLowerCase()));
+  const cats = [];
+  lines.forEach(l => {
+    const low = l.toLowerCase();
+    if (isContactLine(l)) { used.add(l); return; }
+    if (/\b\d{6}\b/.test(l)) { if (!out.location) out.location = l; used.add(l); return; }
+    if (CARD_CAT_WORDS.some(w => low.includes(w))) { cats.push(l.replace(/^(deals?\s+in|we\s+deal\s+in|mfrs?\.?\s*(of)?|manufacturers?\s*(of)?)\s*:?\s*/i, '').trim()); used.add(l); return; }
+  });
+  out.categories = cats.filter(Boolean).join(', ');
+  const rest = lines.filter(l => !used.has(l));
+  if (rest.length) out.name = rest[0];
+  if (rest.length > 1) out.company = rest[1];
+  return out;
+}
+function openCardReview(file, p) {
+  openModal('<h2>Check the card details</h2><p class="sub">Read from “' + esc(file.name) + '”. Correct anything that was misread, add the categories if they are missing, then save.</p>' +
+    '<form id="cardForm" style="display:grid;gap:14px">' +
+    '<div class="grid2"><div><label>Name</label><input id="cdName" value="' + esc(p.name) + '"></div>' +
+    '<div><label>Company</label><input id="cdCompany" value="' + esc(p.company) + '"></div></div>' +
+    '<div class="grid2"><div><label>Phone</label><input id="cdPhone" value="' + esc(p.phone) + '"></div>' +
+    '<div><label>WhatsApp number</label><input id="cdWa" value="' + esc(p.phone) + '" placeholder="Same as phone if blank"></div></div>' +
+    '<div class="grid2"><div><label>Email</label><input id="cdEmail" type="email" value="' + esc(p.email) + '"></div>' +
+    '<div><label>Website</label><input id="cdWeb" value="' + esc(p.website) + '"></div></div>' +
+    '<div><label>Location</label><input id="cdLoc" value="' + esc(p.location) + '"></div>' +
+    '<div><label>Categories — what they supply</label><input id="cdCats" placeholder="e.g. Mugs, diaries, packaging" value="' + esc(p.categories) + '"></div>' +
+    '<div class="grid2"><div><label>Lead time (days)</label><input id="cdLead" type="number" min="0" step="1" placeholder="e.g. 7"></div>' +
+    '<div><label>Minimum order (qty)</label><input id="cdMin" type="number" min="0" step="1" placeholder="e.g. 50"></div></div>' +
+    '<div><label>Notes</label><textarea id="cdNotes" rows="2"></textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="cdCancel">Cancel</button><button type="submit" class="btn">Save vendor</button></div></form>');
+  $('#cdCancel').addEventListener('click', closeModal);
+  $('#cardForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { name: $('#cdName').value.trim(), company: $('#cdCompany').value.trim(), phone: $('#cdPhone').value.trim(), whatsapp: $('#cdWa').value.trim(), email: $('#cdEmail').value.trim(), website: $('#cdWeb').value.trim(), location: $('#cdLoc').value.trim(), supplies: $('#cdCats').value.trim(), lead_time_days: $('#cdLead').value === '' ? null : Number($('#cdLead').value), min_order_qty: $('#cdMin').value === '' ? null : Number($('#cdMin').value), notes: $('#cdNotes').value.trim() };
+    if (!row.name) { toast('Name is required.'); return; }
+    const { data, error } = await sb.from('vendors').insert(row).select('id').single();
+    if (error) { toast('Could not save: ' + error.message); return; }
+    const vid = data.id;
+    const path = 'vendor-cards/' + vid + '/' + file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+    const up = await sb.storage.from('purchase-invoices').upload(path, file, { upsert: true });
+    let fileStored = !up.error;
+    if (fileStored) { const u2 = await sb.from('vendors').update({ card_file_path: path }).eq('id', vid); if (u2.error) fileStored = false; }
+    await loadAll(); renderAll(); closeModal();
+    toast(fileStored ? 'Vendor saved with card photo.' : 'Vendor saved, but the card photo was not stored — you can add it by editing the vendor.');
+  });
+}
 function openVendorForm(id) {
   const v = id ? state.vendors.find(x => x.id === id) : null;
   openModal('<h2>' + (v ? 'Edit vendor' : 'New vendor') + '</h2><p class="sub">A supplier you buy hamper items from.</p>' +
     '<form id="venForm" style="display:grid;gap:14px">' +
-    '<div><label>Name</label><input id="vName" required value="' + esc(v ? v.name : '') + '"></div>' +
-    '<div class="grid2"><div><label>Location</label><input id="vLoc" placeholder="e.g. Delhi, Jaipur, Mumbai" value="' + esc(v ? v.location || '' : '') + '"></div>' +
-    '<div><label>Phone</label><input id="vPhone" value="' + esc(v ? v.phone || '' : '') + '"></div></div>' +
-    '<div><label>Email</label><input id="vEmail" type="email" value="' + esc(v ? v.email || '' : '') + '"></div>' +
-    '<div><label>Supplies (what they sell you)</label><input id="vSupplies" placeholder="e.g. Mugs, diaries, packaging" value="' + esc(v ? v.supplies || '' : '') + '"></div>' +
+    '<div class="grid2"><div><label>Name</label><input id="vName" required value="' + esc(v ? v.name : '') + '"></div>' +
+    '<div><label>Company</label><input id="vCompany" value="' + esc(v ? v.company || '' : '') + '"></div></div>' +
+    '<div class="grid2"><div><label>Phone</label><input id="vPhone" value="' + esc(v ? v.phone || '' : '') + '"></div>' +
+    '<div><label>WhatsApp number</label><input id="vWa" value="' + esc(v ? v.whatsapp || '' : '') + '" placeholder="Same as phone if blank"></div></div>' +
+    '<div class="grid2"><div><label>Email</label><input id="vEmail" type="email" value="' + esc(v ? v.email || '' : '') + '"></div>' +
+    '<div><label>Website</label><input id="vWeb" value="' + esc(v ? v.website || '' : '') + '"></div></div>' +
+    '<div><label>Location</label><input id="vLoc" placeholder="e.g. Delhi, Jaipur, Mumbai" value="' + esc(v ? v.location || '' : '') + '"></div>' +
+    '<div><label>Categories — what they supply</label><input id="vSupplies" placeholder="e.g. Mugs, diaries, packaging" value="' + esc(v ? v.supplies || '' : '') + '"></div>' +
+    '<div class="grid2"><div><label>Lead time (days)</label><input id="vLead" type="number" min="0" step="1" value="' + (v && v.lead_time_days != null ? v.lead_time_days : '') + '"></div>' +
+    '<div><label>Minimum order (qty)</label><input id="vMin" type="number" min="0" step="1" value="' + (v && v.min_order_qty != null ? v.min_order_qty : '') + '"></div></div>' +
     '<div><label>Notes</label><textarea id="vNotes" rows="2">' + esc(v ? v.notes || '' : '') + '</textarea></div>' +
     '<div class="actions"><button type="button" class="btn subtle" id="vCancel">Cancel</button><button type="submit" class="btn">Save vendor</button></div></form>');
   $('#vCancel').addEventListener('click', closeModal);
   $('#venForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const row = { name: $('#vName').value.trim(), location: $('#vLoc').value.trim(), phone: $('#vPhone').value.trim(), email: $('#vEmail').value.trim(), supplies: $('#vSupplies').value.trim(), notes: $('#vNotes').value.trim() };
+    const row = { name: $('#vName').value.trim(), company: $('#vCompany').value.trim(), phone: $('#vPhone').value.trim(), whatsapp: $('#vWa').value.trim(), email: $('#vEmail').value.trim(), website: $('#vWeb').value.trim(), location: $('#vLoc').value.trim(), supplies: $('#vSupplies').value.trim(), lead_time_days: $('#vLead').value === '' ? null : Number($('#vLead').value), min_order_qty: $('#vMin').value === '' ? null : Number($('#vMin').value), notes: $('#vNotes').value.trim() };
     if (!row.name) { toast('Name is required.'); return; }
     const res = v ? await sb.from('vendors').update(row).eq('id', v.id) : await sb.from('vendors').insert(row);
     if (res.error) { toast('Could not save: ' + res.error.message); return; }
     await loadAll(); renderAll(); closeModal(); toast('Vendor saved.');
+  });
+}
+function openVendorDetail(id) {
+  const v = state.vendors.find(x => x.id === id); if (!v) return;
+  const wa = waLink(vendorWa(v));
+  const items = state.orderItems.filter(i => i.vendor_id === id).map(i => ({ i, o: state.orders.find(x => x.id === i.order_id) })).sort((a, b) => String(b.o ? b.o.created_at || '' : '').localeCompare(String(a.o ? a.o.created_at || '' : '')));
+  const pays = state.vendorPayments.filter(p => p.vendor_id === id).sort((a, b) => String(b.payment_date || b.created_at || '').localeCompare(String(a.payment_date || a.created_at || '')));
+  openModal('<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><h2 style="margin:0">' + esc(v.name) + '</h2>' + (v.company ? '<p class="sub">' + esc(v.company) + '</p>' : '') + '</div><button class="btn subtle small" id="vdClose">Close</button></div>' +
+    '<div class="toolbar" style="margin:14px 0">' + (v.phone ? '<a class="btn small" href="tel:' + esc(v.phone.replace(/[\s-]/g, '')) + '">Call</a>' : '') + (wa ? ' <a class="btn small" href="' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + (v.email ? ' <a class="btn ghost small" href="mailto:' + esc(v.email) + '">Email</a>' : '') + (v.card_file_path ? ' <button class="btn ghost small" id="vdCard">View visiting card</button>' : '') + ' <button class="btn subtle small" id="vdEdit">Edit</button></div>' +
+    '<dl class="kv"><dt>Location</dt><dd>' + esc(v.location || '—') + '</dd><dt>Phone</dt><dd>' + esc(v.phone || '—') + '</dd><dt>WhatsApp</dt><dd>' + esc(v.whatsapp || v.phone || '—') + '</dd><dt>Email</dt><dd>' + esc(v.email || '—') + '</dd><dt>Website</dt><dd>' + esc(v.website || '—') + '</dd><dt>Categories</dt><dd>' + esc(v.supplies || '—') + '</dd><dt>Lead time</dt><dd>' + (v.lead_time_days != null ? v.lead_time_days + ' days' : '—') + '</dd><dt>Minimum order</dt><dd>' + (v.min_order_qty != null ? v.min_order_qty : '—') + '</dd></dl>' +
+    (v.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(v.notes) + '</p>' : '') +
+    '<h3 style="margin-top:18px">What you bought from them</h3>' +
+    (items.length ? '<div class="tbl"><table><thead><tr><th>Order</th><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th>Status</th></tr></thead><tbody>' +
+      items.map(({ i, o }) => '<tr><td>' + esc(o ? o.title : '—') + '<br><span class="muted small">' + fmtDate(o ? o.delivery_date : '') + '</span></td><td>' + esc(i.description) + '</td><td class="num">' + i.total_qty + '</td><td class="num">' + inr(i.unit_rate) + '</td><td><span class="badge ' + ITEM_STATUS_CLASS[i.status] + '">' + ITEM_STATUS[i.status] + '</span></td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="empty">Nothing bought from this vendor yet.</div>') +
+    '<h3 style="margin-top:18px">Payments to them</h3>' +
+    (pays.length ? '<div class="tbl"><table><thead><tr><th>Date</th><th>Order</th><th>Type</th><th class="num">Amount</th></tr></thead><tbody>' +
+      pays.map(p => '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(orderTitle(p.order_id)) + '</td><td>' + (p.type === 'balance' ? 'Balance' : 'Advance') + '</td><td class="num">' + inr(p.amount) + '</td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="empty">No payments recorded to this vendor yet.</div>'), true);
+  $('#vdClose').addEventListener('click', closeModal);
+  $('#vdEdit').addEventListener('click', () => openVendorForm(v.id));
+  const cardBtn = $('#vdCard'); if (cardBtn) cardBtn.addEventListener('click', async () => {
+    const { data } = await sb.storage.from('purchase-invoices').createSignedUrl(v.card_file_path, 3600);
+    if (data && data.signedUrl) window.open(data.signedUrl, '_blank'); else toast('Could not open the card photo.');
   });
 }
 
