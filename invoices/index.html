@@ -91,6 +91,10 @@ h1{font-size:22px;font-family:var(--serif);font-weight:600;letter-spacing:.1px} 
 .stat .lbl{font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
 .stat .val{font-family:var(--serif);font-size:21px;font-weight:600;margin-top:4px}
 .stat .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+/* Dashboard amounts start blurred — tap Show on a card to reveal its
+   figure, tap Hide to cover it again. */
+.amt-hidden{filter:blur(8px);user-select:none}
+.amt-toggle{margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line);background:#FBF5EC}
@@ -280,10 +284,10 @@ tbody tr:hover{background:#FDF9F4}
       <div class="welcome"><div><p class="eyebrow" id="dashDate"></p><h1 id="dashGreeting">Welcome</h1><p>Here's how Kimaaya is doing today.</p></div><button class="btn" id="dashNewBtn" type="button">+ New invoice</button></div>
       <div id="numberingNotice"></div>
       <div class="grid4">
-        <div class="stat acc-out"><div class="lbl">Outstanding</div><div class="val" id="statOutstanding">₹0</div><div class="sub" id="statOutstandingSub"></div></div>
-        <div class="stat acc-over"><div class="lbl">Overdue</div><div class="val" id="statOverdue">₹0</div><div class="sub" id="statOverdueSub"></div></div>
-        <div class="stat acc-coll"><div class="lbl">Collected</div><div class="val" id="statCollected">₹0</div><div class="sub" id="statCollectedSub"></div></div>
-        <div class="stat acc-net"><div class="lbl">Net (collected − expenses)</div><div class="val" id="statNet">₹0</div><div class="sub" id="statNetSub"></div></div>
+        <div class="stat acc-out"><div class="lbl">Outstanding</div><div class="val amt-hidden" id="statOutstanding">₹0</div><div class="sub" id="statOutstandingSub"></div><button class="btn ghost small amt-toggle" data-amt-for="statOutstanding" type="button">Show</button></div>
+        <div class="stat acc-over"><div class="lbl">Overdue</div><div class="val amt-hidden" id="statOverdue">₹0</div><div class="sub" id="statOverdueSub"></div><button class="btn ghost small amt-toggle" data-amt-for="statOverdue" type="button">Show</button></div>
+        <div class="stat acc-coll"><div class="lbl">Collected</div><div class="val amt-hidden" id="statCollected">₹0</div><div class="sub" id="statCollectedSub"></div><button class="btn ghost small amt-toggle" data-amt-for="statCollected" type="button">Show</button></div>
+        <div class="stat acc-net"><div class="lbl">Net (collected − expenses)</div><div class="val amt-hidden" id="statNet">₹0</div><div class="sub" id="statNetSub"></div><button class="btn ghost small amt-toggle" data-amt-for="statNet" type="button">Show</button></div>
       </div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Invoices</h2><button class="btn subtle small" id="viewAllInvoicesBtn" type="button">View all →</button></div>
@@ -863,7 +867,8 @@ function renderDashboard() {
   $('#statCollected').textContent = inr(collected);
   $('#statCollectedSub').textContent = state.payments.length + ' payment(s) received';
   $('#statNet').textContent = inr(collected - expensesTotal);
-  $('#statNetSub').textContent = 'Expenses so far: ' + inr(expensesTotal);
+  const netHidden = $('#statNet').classList.contains('amt-hidden');
+  $('#statNetSub').innerHTML = 'Expenses so far: <span class="amt' + (netHidden ? ' amt-hidden' : '') + '">' + inr(expensesTotal) + '</span>';
   const seq = [...state.invoices].sort(invSeqCompare);
   const perPage = 10, pages = Math.max(1, Math.ceil(seq.length / perPage));
   if (state.dashPage > pages) state.dashPage = pages;
@@ -930,6 +935,15 @@ $('#invStatusFilter').addEventListener('change', renderInvoices);
 $('#invSearch').addEventListener('input', renderInvoices);
 $('#newInvoiceBtn').addEventListener('click', () => openInvoiceForm(null));
 $('#dashNewBtn').addEventListener('click', () => openInvoiceForm(null));
+/* Dashboard amounts start blurred; each card's Show/Hide tap reveals or
+   covers just that figure. The blur resets to hidden on every load, so the
+   dashboard never opens with the money on show. */
+$$('.amt-toggle').forEach(b => b.addEventListener('click', () => {
+  const el = document.getElementById(b.dataset.amtFor);
+  const hidden = el.classList.toggle('amt-hidden');
+  b.textContent = hidden ? 'Show' : 'Hide';
+  if (b.dataset.amtFor === 'statNet') { const s = $('#statNetSub .amt'); if (s) s.classList.toggle('amt-hidden', hidden); }
+}));
 $('#exportInvoicesBtn').addEventListener('click', () => {
   const rows = [['Invoice', 'Customer', 'Issue date', 'Due date', 'Status', 'Subtotal', 'CGST', 'SGST', 'IGST', 'Total', 'Paid', 'Balance']];
   state.invoices.forEach(i => rows.push([invDisplayNumber(i), i.customer_name || customerName(i.customer_id), i.issue_date, i.due_date || '', displayStatus(i), money2(i.subtotal), money2(i.cgst), money2(i.sgst), money2(i.igst), money2(i.total), money2(paidFor(i.id)), money2(balanceFor(i))]));
