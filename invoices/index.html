@@ -95,6 +95,7 @@ h1{font-size:22px;font-family:var(--serif);font-weight:600;letter-spacing:.1px} 
    figure, tap Hide to cover it again. */
 .amt-hidden{filter:blur(8px);user-select:none}
 .amt-toggle{margin-top:8px}
+.btn.fav-on{background:var(--terra);color:#fff;border-color:var(--terra)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line);background:#FBF5EC}
@@ -350,6 +351,7 @@ tbody tr:hover{background:#FDF9F4}
       </div>
       <div class="card"><div class="toolbar" style="margin-bottom:12px">
         <input id="vendorSearch" type="search" placeholder="Search name, category or place…" style="min-width:220px">
+        <button class="btn subtle small" id="vendorFavFilter" type="button">★ Favourites</button>
       </div><div class="tbl"><div id="vendorList"></div></div></div>
     </section>
 
@@ -402,9 +404,10 @@ tbody tr:hover{background:#FDF9F4}
 
     <!-- Financials -->
     <section class="view hidden" id="view-financials">
-      <div class="view-head"><div><h1>Financials</h1><p>Aging, GST and your best customers.</p></div></div>
+      <div class="view-head"><div><h1>Financials</h1><p>Monthly and overall summary, aging, GST and your best customers.</p></div></div>
+      <div class="card"><h2 style="margin-bottom:12px">Monthly summary</h2><div id="monthlySummary"></div></div>
       <div class="card"><h2 style="margin-bottom:12px">Aging — unpaid invoices by age</h2><div id="agingReport"></div></div>
-      <div class="card"><h2 style="margin-bottom:12px">GST summary</h2><div id="gstSummary"></div></div>
+      <div class="card"><h2 style="margin-bottom:12px">Overall summary — GST</h2><div id="gstSummary"></div></div>
       <div class="card"><h2 style="margin-bottom:12px">Top customers</h2><div id="topCustomers"></div></div>
     </section>
 
@@ -682,7 +685,16 @@ async function loadAll() {
 function itemsFor(invoiceId) { return state.items.filter(i => i.invoice_id === invoiceId); }
 function paymentsFor(invoiceId) { return state.payments.filter(p => p.invoice_id === invoiceId); }
 function paidFor(invoiceId) { return round2(paymentsFor(invoiceId).reduce((a, p) => a + Number(p.amount), 0)); }
-function balanceFor(inv) { return round2(Number(inv.total) - paidFor(inv.id)); }
+/* A settled invoice owes nothing: once its status is paid, the balance is
+   0 even when the cash recorded against it is short — the settled 002 and
+   005 were paid net of the Rs 1,770 credit note, which the raw total-minus-
+   payments math showed as a balance. A credit note is an adjustment, not a
+   receivable, so it never carries a balance either. */
+function balanceFor(inv) {
+  if (inv.status === 'paid') return 0;
+  if (docTypeOf(inv) === 'credit_note') return 0;
+  return round2(Number(inv.total) - paidFor(inv.id));
+}
 function isOverdue(inv) {
   return inv.status !== 'paid' && inv.status !== 'draft' && inv.due_date && inv.due_date < todayISO() && balanceFor(inv) > 0;
 }
@@ -1611,17 +1623,35 @@ function waLink(n) { const d = waNumber(n); return d ? 'https://wa.me/' + d : ''
 function vendorWa(v) { return v.whatsapp || v.phone || ''; }
 function renderVendors() {
   const q = ($('#vendorSearch').value || '').trim().toLowerCase();
-  const list = state.vendors.filter(v => !q || [v.name, v.company, v.supplies, v.location, v.phone, v.email].join(' ').toLowerCase().includes(q));
+  let list = state.vendors.filter(v => !q || [v.name, v.company, v.supplies, v.location, v.phone, v.email].join(' ').toLowerCase().includes(q));
+  if (state.favOnly) list = list.filter(v => v.is_favourite);
+  list = [...list].sort((a, b) => (b.is_favourite ? 1 : 0) - (a.is_favourite ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
+  const emptyMsg = !state.vendors.length ? 'No vendors yet. Scan a visiting card or add one manually — each with their location and categories, so the right vendor is a tap away when you build an order.'
+    : state.favOnly ? 'No favourite vendors yet. Tap the star on a vendor to mark them as a favourite.'
+    : 'No vendors match that search.';
   $('#vendorList').innerHTML = list.length ? '<table><thead><tr><th>Vendor</th><th>Categories</th><th>Location</th><th>Contact</th><th>Lead / Min order</th><th></th></tr></thead><tbody>' +
     list.map(v => {
       const wa = waLink(vendorWa(v));
       const contact = (v.phone ? '<a href="tel:' + esc(v.phone.replace(/[\s-]/g, '')) + '">' + esc(v.phone) + '</a>' : '—') + (wa ? ' <a class="btn ghost small" href="' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : '');
-      return '<tr><td><b>' + esc(v.name) + '</b>' + (v.company ? '<br><span class="muted small">' + esc(v.company) + '</span>' : '') + '</td><td>' + esc(v.supplies || '—') + '</td><td>' + esc(v.location || '—') + '</td><td>' + contact + '</td><td>' + (v.lead_time_days != null ? v.lead_time_days + ' days' : '—') + (v.min_order_qty != null ? ' / min ' + v.min_order_qty : '') + '</td><td class="num"><button class="btn subtle small" data-view-vendor="' + v.id + '">View</button> <button class="btn subtle small" data-edit-vendor="' + v.id + '">Edit</button></td></tr>';
+      return '<tr><td><b>' + (v.is_favourite ? '★ ' : '') + esc(v.name) + '</b>' + (v.company ? '<br><span class="muted small">' + esc(v.company) + '</span>' : '') + '</td><td>' + esc(v.supplies || '—') + '</td><td>' + esc(v.location || '—') + '</td><td>' + contact + '</td><td>' + (v.lead_time_days != null ? v.lead_time_days + ' days' : '—') + (v.min_order_qty != null ? ' / min ' + v.min_order_qty : '') + '</td><td class="num"><button class="btn ghost small" data-fav-vendor="' + v.id + '" title="' + (v.is_favourite ? 'Remove from favourites' : 'Mark as favourite') + '">' + (v.is_favourite ? '★' : '☆') + '</button> <button class="btn subtle small" data-view-vendor="' + v.id + '">View</button> <button class="btn subtle small" data-edit-vendor="' + v.id + '">Edit</button></td></tr>';
     }).join('') + '</tbody></table>'
-    : '<div class="empty">' + (state.vendors.length ? 'No vendors match that search.' : 'No vendors yet. Scan a visiting card or add one manually — each with their location and categories, so the right vendor is a tap away when you build an order.') + '</div>';
+    : '<div class="empty">' + emptyMsg + '</div>';
   $$('#vendorList [data-edit-vendor]').forEach(b => b.addEventListener('click', () => openVendorForm(b.dataset.editVendor)));
   $$('#vendorList [data-view-vendor]').forEach(b => b.addEventListener('click', () => openVendorDetail(b.dataset.viewVendor)));
+  $$('#vendorList [data-fav-vendor]').forEach(b => b.addEventListener('click', () => toggleVendorFav(b.dataset.favVendor)));
 }
+async function toggleVendorFav(id, reopenDetail) {
+  const v = state.vendors.find(x => x.id === id); if (!v) return;
+  const res = await sb.from('vendors').update({ is_favourite: !v.is_favourite }).eq('id', id);
+  if (res.error) { toast('Could not update: ' + res.error.message); return; }
+  await loadAll(); renderAll();
+  if (reopenDetail) openVendorDetail(id);
+}
+$('#vendorFavFilter').addEventListener('click', () => {
+  state.favOnly = !state.favOnly;
+  $('#vendorFavFilter').classList.toggle('fav-on', state.favOnly);
+  renderVendors();
+});
 $('#newVendorBtn').addEventListener('click', () => openVendorForm(null));
 $('#vendorSearch').addEventListener('input', renderVendors);
 $('#scanCardBtn').addEventListener('click', () => $('#scanCardFile').click());
@@ -1737,7 +1767,7 @@ function openVendorDetail(id) {
   const items = state.orderItems.filter(i => i.vendor_id === id).map(i => ({ i, o: state.orders.find(x => x.id === i.order_id) })).sort((a, b) => String(b.o ? b.o.created_at || '' : '').localeCompare(String(a.o ? a.o.created_at || '' : '')));
   const pays = state.vendorPayments.filter(p => p.vendor_id === id).sort((a, b) => String(b.payment_date || b.created_at || '').localeCompare(String(a.payment_date || a.created_at || '')));
   openModal('<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><h2 style="margin:0">' + esc(v.name) + '</h2>' + (v.company ? '<p class="sub">' + esc(v.company) + '</p>' : '') + '</div><button class="btn subtle small" id="vdClose">Close</button></div>' +
-    '<div class="toolbar" style="margin:14px 0">' + (v.phone ? '<a class="btn small" href="tel:' + esc(v.phone.replace(/[\s-]/g, '')) + '">Call</a>' : '') + (wa ? ' <a class="btn small" href="' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + (v.email ? ' <a class="btn ghost small" href="mailto:' + esc(v.email) + '">Email</a>' : '') + (v.card_file_path ? ' <button class="btn ghost small" id="vdCard">View visiting card</button>' : '') + ' <button class="btn subtle small" id="vdEdit">Edit</button></div>' +
+    '<div class="toolbar" style="margin:14px 0">' + (v.phone ? '<a class="btn small" href="tel:' + esc(v.phone.replace(/[\s-]/g, '')) + '">Call</a>' : '') + (wa ? ' <a class="btn small" href="' + wa + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + (v.email ? ' <a class="btn ghost small" href="mailto:' + esc(v.email) + '">Email</a>' : '') + (v.card_file_path ? ' <button class="btn ghost small" id="vdCard">View visiting card</button>' : '') + ' <button class="btn ghost small" id="vdFav">' + (v.is_favourite ? '★ Favourite' : '☆ Mark as favourite') + '</button> <button class="btn subtle small" id="vdEdit">Edit</button></div>' +
     '<dl class="kv"><dt>Location</dt><dd>' + esc(v.location || '—') + '</dd><dt>Phone</dt><dd>' + esc(v.phone || '—') + '</dd><dt>WhatsApp</dt><dd>' + esc(v.whatsapp || v.phone || '—') + '</dd><dt>Email</dt><dd>' + esc(v.email || '—') + '</dd><dt>Website</dt><dd>' + esc(v.website || '—') + '</dd><dt>Categories</dt><dd>' + esc(v.supplies || '—') + '</dd><dt>Lead time</dt><dd>' + (v.lead_time_days != null ? v.lead_time_days + ' days' : '—') + '</dd><dt>Minimum order</dt><dd>' + (v.min_order_qty != null ? v.min_order_qty : '—') + '</dd></dl>' +
     (v.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(v.notes) + '</p>' : '') +
     '<h3 style="margin-top:18px">What you bought from them</h3>' +
@@ -1750,6 +1780,7 @@ function openVendorDetail(id) {
       : '<div class="empty">No payments recorded to this vendor yet.</div>'), true);
   $('#vdClose').addEventListener('click', closeModal);
   $('#vdEdit').addEventListener('click', () => openVendorForm(v.id));
+  $('#vdFav').addEventListener('click', () => toggleVendorFav(v.id, true));
   const cardBtn = $('#vdCard'); if (cardBtn) cardBtn.addEventListener('click', async () => {
     const { data } = await sb.storage.from('purchase-invoices').createSignedUrl(v.card_file_path, 3600);
     if (data && data.signedUrl) window.open(data.signedUrl, '_blank'); else toast('Could not open the card photo.');
@@ -2058,6 +2089,26 @@ function renderFinancials() {
     Object.entries(buckets).map(([k, v]) => '<tr><td>' + k + '</td><td class="num">' + inr(round2(v)) + '</td></tr>').join('') +
     '<tr><td><b>Total unpaid</b></td><td class="num"><b>' + inr(round2(Object.values(buckets).reduce((a, b) => a + b, 0))) + '</b></td></tr></tbody></table>';
   const issued = state.invoices.filter(i => i.status !== 'draft' && isPostingDoc(i));
+  /* Monthly summary: billed, collected and outstanding per issue month,
+     with an Overall row. Collected is billed less outstanding, so a
+     credit-note adjustment counts as settled — the loaded payments carry
+     no dates, so cash cannot be split by payment month. */
+  const byMonth = {};
+  issued.forEach(i => {
+    const m = (i.issue_date || '').slice(0, 7);
+    if (!m) return;
+    byMonth[m] = byMonth[m] || { count: 0, billed: 0, outstanding: 0 };
+    byMonth[m].count += 1;
+    byMonth[m].billed += Number(i.total);
+    byMonth[m].outstanding += balanceFor(i);
+  });
+  const months = Object.keys(byMonth).sort().reverse();
+  const monthLabel = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const tot = months.reduce((a, m) => ({ count: a.count + byMonth[m].count, billed: a.billed + byMonth[m].billed, outstanding: a.outstanding + byMonth[m].outstanding }), { count: 0, billed: 0, outstanding: 0 });
+  $('#monthlySummary').innerHTML = months.length ? '<table><thead><tr><th>Month</th><th>Invoices</th><th class="num">Billed</th><th class="num">Collected</th><th class="num">Outstanding</th></tr></thead><tbody>' +
+    months.map(m => { const v = byMonth[m]; return '<tr><td>' + monthLabel(m) + '</td><td>' + v.count + '</td><td class="num">' + inr(round2(v.billed)) + '</td><td class="num">' + inr(round2(v.billed - v.outstanding)) + '</td><td class="num">' + inr(round2(v.outstanding)) + '</td></tr>'; }).join('') +
+    '<tr><td><b>Overall</b></td><td><b>' + tot.count + '</b></td><td class="num"><b>' + inr(round2(tot.billed)) + '</b></td><td class="num"><b>' + inr(round2(tot.billed - tot.outstanding)) + '</b></td><td class="num"><b>' + inr(round2(tot.outstanding)) + '</b></td></tr></tbody></table>'
+    : '<div class="empty">No issued invoices yet.</div>';
   const cgst = round2(issued.reduce((a, i) => a + Number(i.cgst), 0));
   const sgst = round2(issued.reduce((a, i) => a + Number(i.sgst), 0));
   const igst = round2(issued.reduce((a, i) => a + Number(i.igst), 0));
