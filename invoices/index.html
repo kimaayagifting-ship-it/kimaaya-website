@@ -96,10 +96,9 @@ h1{font-size:22px;font-family:var(--serif);font-weight:600;letter-spacing:.1px} 
 .amt-hidden{filter:blur(8px);user-select:none}
 .amt-toggle{margin-top:8px}
 .btn.fav-on{background:var(--terra);color:#fff;border-color:var(--terra)}
-/* Dashboard sections start collapsed; the down arrow expands them. */
+/* Dashboard sections start collapsed; tapping the section header expands them. */
 .card.collapsed .collapse-body{display:none}
-.collapse-toggle{font-size:18px;line-height:1;padding:2px 8px;transition:transform .2s}
-.card:not(.collapsed) .collapse-toggle{transform:rotate(180deg)}
+.collapse-head{cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:14px}
 .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line);background:#FBF5EC}
@@ -295,12 +294,12 @@ tbody tr:hover{background:#FDF9F4}
         <div class="stat acc-net"><div class="lbl">Net (collected − expenses)</div><div class="val amt-hidden" id="statNet">₹0</div><div class="sub" id="statNetSub"></div><button class="btn ghost small amt-toggle" data-amt-for="statNet" type="button">Show</button></div>
       </div>
       <div class="card collapsed" id="dashInvoicesCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Invoices</h2><span><button class="btn subtle small" id="viewAllInvoicesBtn" type="button">View all →</button> <button class="btn ghost small collapse-toggle" data-collapse-for="dashInvoicesCard" type="button" aria-label="Expand invoices">⌄</button></span></div>
+        <div class="collapse-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px" role="button" tabindex="0"><h2 style="margin:0">Invoices</h2><button class="btn subtle small" id="viewAllInvoicesBtn" type="button">View all →</button></div>
         <div class="collapse-body"><div id="recentInvoices"></div>
         <div id="dashPager" class="pager"></div></div>
       </div>
       <div class="card collapsed" id="dashPaymentsCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Recent payments</h2><button class="btn ghost small collapse-toggle" data-collapse-for="dashPaymentsCard" type="button" aria-label="Expand recent payments">⌄</button></div>
+        <div class="collapse-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px" role="button" tabindex="0"><h2 style="margin:0">Recent payments</h2></div>
         <div class="collapse-body"><div id="recentPayments"></div></div>
       </div>
     </section>
@@ -951,12 +950,14 @@ $('#invStatusFilter').addEventListener('change', renderInvoices);
 $('#invSearch').addEventListener('input', renderInvoices);
 $('#newInvoiceBtn').addEventListener('click', () => openInvoiceForm(null));
 $('#dashNewBtn').addEventListener('click', () => openInvoiceForm(null));
-/* Dashboard sections start collapsed; the down arrow expands them. */
-$$('.collapse-toggle').forEach(b => b.addEventListener('click', () => {
-  const card = document.getElementById(b.dataset.collapseFor);
-  const collapsed = card.classList.toggle('collapsed');
-  b.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + (card.id === 'dashInvoicesCard' ? 'invoices' : 'recent payments'));
-}));
+/* Dashboard sections start collapsed; tapping the section header expands
+   them — no arrow button. Taps on buttons inside the header (View all)
+   still do their own thing. */
+$$('.collapse-head').forEach(h => {
+  const toggle = () => h.closest('.card').classList.toggle('collapsed');
+  h.addEventListener('click', e => { if (e.target.closest('button')) return; toggle(); });
+  h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+});
 /* Dashboard amounts start blurred; each card's Show/Hide tap reveals or
    covers just that figure. The blur resets to hidden on every load, so the
    dashboard never opens with the money on show. */
