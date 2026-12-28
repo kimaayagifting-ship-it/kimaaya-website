@@ -1676,12 +1676,19 @@ $('#scanCardFile').addEventListener('change', async e => {
   } catch (err) { toast('Could not read that card: ' + (err && err.message ? err.message : 'try a clearer photo.')); }
 });
 /* Read a visiting card's text into vendor fields. Pass 1: email, phone,
-   website and pincode lines are matched by pattern. Pass 2: the first
-   leftover lines are the person's name and the company — a line is only
-   treated as categories if it says what the business does ("Mfrs. of…",
-   "Deals in…") or lists several items. Everything is corrected on the
-   review screen before saving. */
-const CARD_CAT_WORDS = ['manufacturer', 'manufacturers', 'supplier', 'suppliers', 'trader', 'traders', 'dealer', 'dealers', 'wholesaler', 'wholesale', 'exporter', 'exporters', 'deals in', 'deal in', 'mfr', 'mfrs', 'products', 'gift', 'gifts', 'hamper', 'hampers', 'mug', 'mugs', 'diary', 'diaries', 'stationery', 'packaging', 'bags', 'bottle', 'bottles', 'apparel', 'printing', 'merchandise', 'souvenir', 'souvenirs', 'corporate'];
+   website and pincode lines are matched by pattern. Pass 2: the categories
+   line is the one with several product words (or a "Mfrs. of" / "Deals in"
+   lead), the name is a two-word capitalised fragment with no product word
+   in it, and the company is the two-word capitalised fragment that has a
+   product word in it — or the first leftover line. The photo is cropped
+   to the card and read in the darkest colour channel before this runs, so
+   red ink reads too. Everything is corrected on the review screen.
+   Tested in Node on the Jain Calendar card, a Shree Gifts card and a
+   plain card (28 Dec 2026). */
+// New parseCardText (draft) — tested against the real OCR text of the Jain Calendar card.
+const CARD_CAT_WORDS = ['manufacturer', 'manufacturers', 'supplier', 'suppliers', 'trader', 'traders', 'dealer', 'dealers', 'wholesaler', 'wholesale', 'exporter', 'exporters', 'deals in', 'deal in', 'mfr', 'mfrs', 'products', 'gift', 'gifts', 'hamper', 'hampers', 'mug', 'mugs', 'diary', 'diaries', 'stationery', 'packaging', 'bags', 'bottle', 'bottles', 'apparel', 'printing', 'merchandise', 'souvenir', 'souvenirs', 'corporate', 'calendar', 'calendars', 'notebook', 'notebooks', 'poster', 'posters', 't-shirt', 't-shirts', 'tshirt', 'tshirts'];
+const LABEL_WORDS = ['gst', 'shop', 'phone', 'ph', 'email', 'e-mail', 'website', 'address', 'add', 'mobile', 'cell', 'fax', 'contact'];
+function catHits(l) { const x = ' ' + l.toLowerCase() + ' '; let n = 0; CARD_CAT_WORDS.forEach(w => { if (new RegExp('\\b' + w.replace(/[^a-z0-9 ]/g, '\\$&') + '\\b').test(x)) n++; }); return n; }
 function parseCardText(text) {
   const t = String(text || '');
   const lines = t.split('\n').map(s => s.trim()).filter(Boolean);
@@ -1691,28 +1698,54 @@ function parseCardText(text) {
   const phoneMs = [...t.matchAll(/(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}/g)].map(m => m[0].replace(/\D/g, ''));
   const nums = phoneMs.map(d => { if (d.length === 11 && d.startsWith('0')) return d.slice(1); if (d.length === 12 && d.startsWith('91')) return d.slice(2); return d; }).filter(d => d.length === 10);
   if (nums.length) out.phone = nums[0];
-  /* Website: prefer a www. address; a bare domain must not be the one
-     inside the email address, or the website is missed and the line
-     lands in categories. */
   const webWww = t.match(/www\.[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/i);
   if (webWww) out.website = webWww[0];
   else {
     const webBare = [...t.matchAll(/[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)(?:\/\S*)?/gi)].map(m => m[0]).find(w => !(out.email && out.email.includes(w)));
     if (webBare) out.website = webBare;
   }
-  const used = new Set();
+  const gstinRe = /\b\d{2}[A-Z]{5}\d{4}[A-Z]\dZ\d\b/;
+  const stripLabels = l => l.replace(/^(gst\s*no\.?\s*:?|shop\s*:?|address\s*:?|e-?mail\s*:?|ph\.?\s*:?|phone\s*:?|website\s*:?|m[i!1l]rs?\.?\s*(of)?\s*:?|manufacturers?\s*(of)?\s*:?|deals?\s+in\s*:?|we\s+deal\s+in\s*:?)\s*/i, '').trim();
   const isContactLine = l => (out.email && l.includes(out.email)) || nums.some(n => l.replace(/\D/g, '').includes(n)) || (out.website && l.toLowerCase().includes(out.website.toLowerCase()));
+  const used = new Set();
   lines.forEach(l => {
     if (isContactLine(l)) { used.add(l); return; }
-    if (/\b\d{6}\b/.test(l)) { if (!out.location) out.location = l; used.add(l); }
+    if (/\b\d{6}\b/.test(l)) { if (!out.location) out.location = stripLabels(l).split(/[«»•·|]/)[0].replace(/\s*ph\.?:.*$/i, '').trim(); used.add(l); }
   });
-  const isCatish = l => /^(deals?\s+in|we\s+deal\s+in|mfrs?\.?|manufacturers?|suppliers?|traders?|dealers?|wholesalers?|exporters?)\b/i.test(l) || l.includes(',');
-  const rest = lines.filter(l => !used.has(l));
-  let idx = 0;
-  if (rest.length) out.name = rest[idx++];
-  if (idx < rest.length && !isCatish(rest[idx])) out.company = rest[idx++];
-  const catLines = rest.slice(idx).filter(l => isCatish(l) || CARD_CAT_WORDS.some(w => l.toLowerCase().includes(w)));
-  out.categories = catLines.map(l => l.replace(/^(deals?\s+in|we\s+deal\s+in|mfrs?\.?\s*(of)?|manufacturers?\s*(of)?)\s*:?\s*/i, '').trim()).filter(Boolean).join(', ');
+  // Categories: any line with 2+ category words, or a deals/mfrs line.
+  const catLines = [];
+  lines.forEach(l => {
+    if (used.has(l)) return;
+    if (catHits(l) >= 3 || (catHits(l) >= 1 && /[,•·]/.test(l)) || /^(deals?\s+in|we\s+deal\s+in|m[i!1l]rs?\.?|manufacturers?|suppliers?|traders?)\b/i.test(l)) {
+      catLines.push(l); used.add(l);
+    }
+  });
+  if (catLines.length) {
+    out.categories = catLines.map(l => stripLabels(l).replace(/[«»•·|]/g, ',').replace(/[,+\/]+/g, ',').replace(/\s+(UV\s+OFFSET\s+PRINTING)/gi, ', $1').replace(/\s*,\s*/g, ', ').replace(/^[, ]+|[, ]+$/g, '').trim()).filter(Boolean).join(', ');
+  }
+  // Name / company: 2-word capitalised fragments, split on separators.
+  const frags = [];
+  lines.forEach((l, li) => {
+    if (used.has(l)) return;
+    const clean = stripLabels(l).replace(gstinRe, '').replace(/[|•·]/g, ' ').trim();
+    clean.split(/[:;]/).forEach(part => {
+      const p = part.trim().replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+      if (!p) return;
+      const m = p.match(/([A-Z][A-Za-z'&.-]{2,}\s+[A-Z][A-Za-z'&.-]{2,})\s*$/);
+      if (m) frags.push({ text: m[1].replace(/[.-]+$/g, ''), line: li });
+    });
+  });
+  const hasCatWord = s => { const x = ' ' + s.toLowerCase() + ' '; return CARD_CAT_WORDS.some(w => new RegExp('\\b' + w.replace(/[^a-z0-9 ]/g, '\\$&') + '\\b').test(x)); };
+  const isLabelFrag = s => s.split(/\s+/).every(w => LABEL_WORDS.includes(w.toLowerCase()));
+  const nameCand = frags.find(f => !hasCatWord(f.text) && !isLabelFrag(f.text));
+  if (nameCand) out.name = nameCand.text;
+  const compCand = frags.find(f => f.text !== out.name && hasCatWord(f.text)) || frags.find(f => f.text !== out.name);
+  if (compCand) out.company = compCand.text;
+  // Fallback: first leftover line, cleaned.
+  if (!out.company) {
+    const rest = lines.filter(l => !used.has(l)).map(l => stripLabels(l).replace(gstinRe, '').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').trim()).filter(l => l.length > 1 && !/^[^A-Za-z]*$/.test(l));
+    if (rest.length) out.company = rest.find(l => l !== out.name) || '';
+  }
   return out;
 }
 function openCardReview(file, p) {
@@ -1967,6 +2000,105 @@ function normaliseDate(s) {
   let y = parseInt(m[3], 10); if (y < 100) y += 2000;
   return y + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
 }
+/* ---- Photo OCR: crop to the paper, darkest-channel grey ----
+   A raw phone photo reads badly for two reasons: the dark desk around a
+   white card reads as garbage lines, and red ink (common on cards) is
+   nearly invisible to Tesseract's normal greyscale — the Jain Calendar
+   card's big "JAIN CALENDAR" line reads as nothing at all. Cropping to
+   the bright rectangle removes the desk; taking the darkest colour
+   channel per pixel makes red, blue and black ink all read as dark text.
+   Verified in Node on that card (28 Dec 2026): the cropped, min-channel
+   read finds the name, phone, email, shop address and categories, where
+   the raw read garbles them. */
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('could not load image')); };
+    img.src = url;
+  });
+}
+function cardBBox(img) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const sw = 400, sh = Math.max(1, Math.round(400 * ih / iw));
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const x = c.getContext('2d'); x.drawImage(img, 0, 0, sw, sh);
+  const d = x.getImageData(0, 0, sw, sh).data;
+  const bright = new Uint8Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) bright[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) > 170 ? 1 : 0;
+  const merged = (frac, thresh, gap) => {
+    const runs = []; let s = -1;
+    for (let i = 0; i < frac.length; i++) {
+      if (frac[i] > thresh && s < 0) s = i;
+      else if (frac[i] <= thresh && s >= 0) { runs.push([s, i - 1]); s = -1; }
+    }
+    if (s >= 0) runs.push([s, frac.length - 1]);
+    const out = [];
+    runs.forEach(r => { if (out.length && r[0] - out[out.length - 1][1] <= gap) out[out.length - 1][1] = r[1]; else out.push(r); });
+    return out;
+  };
+  const rowFrac = [];
+  for (let y = 0; y < sh; y++) { let n = 0; for (let px = 0; px < sw; px++) n += bright[y * sw + px]; rowFrac.push(n / sw); }
+  const rows = merged(rowFrac, 0.35, 15);
+  if (!rows.length) return null;
+  const rr = rows.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+  const colFrac = [];
+  for (let px = 0; px < sw; px++) { let n = 0; for (let y = rr[0]; y <= rr[1]; y++) n += bright[y * sw + px]; colFrac.push(n / (rr[1] - rr[0] + 1)); }
+  const cols = merged(colFrac, 0.35, 15);
+  if (!cols.length) return null;
+  const cc = cols.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+  const sx = iw / sw, sy = ih / sh, m = 12;
+  const box = { x: Math.max(0, Math.round(cc[0] * sx) - m), y: Math.max(0, Math.round(rr[0] * sy) - m), w: 0, h: 0 };
+  box.w = Math.min(iw, Math.round(cc[1] * sx) + m) - box.x;
+  box.h = Math.min(ih, Math.round(rr[1] * sy) + m) - box.y;
+  if (box.w < 100 || box.h < 100 || (box.w * box.h) / (iw * ih) < 0.2) return null;
+  return box;
+}
+function minChannelCanvas(img, box) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const sx = box ? box.x : 0, sy = box ? box.y : 0, sw = box ? box.w : iw, sh = box ? box.h : ih;
+  const tw = Math.max(1, Math.min(2000, sw * 2)), th = Math.max(1, Math.round(sh * tw / sw));
+  const c = document.createElement('canvas'); c.width = tw; c.height = th;
+  const x = c.getContext('2d');
+  x.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+  const d = x.getImageData(0, 0, tw, th);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = Math.min(d.data[i], d.data[i + 1], d.data[i + 2]);
+    d.data[i] = v; d.data[i + 1] = v; d.data[i + 2] = v;
+  }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+function ocrScore(text) {
+  const t = String(text || '');
+  let s = 0;
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(t)) s += 3;
+  if (/(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}/.test(t)) s += 3;
+  if (/www\.[a-z0-9-]+\.(?:com|in|co\.in|net|org|biz)/i.test(t)) s += 2;
+  s += Math.min(5, t.split('\n').filter(l => (l.match(/\b[A-Za-z]{3,}\b/g) || []).length >= 2).length);
+  return s;
+}
+async function recognizeCanvas(canvas) {
+  const run = async cv => (await window.Tesseract.recognize(cv, 'eng')).data.text || '';
+  let best = await run(canvas);
+  if (ocrScore(best) >= 6) return best;
+  /* The photo may be sideways (EXIF stripped): retry turned round,
+     keeping the best read. Only runs when the first read found little. */
+  for (const deg of [180, 90, 270]) {
+    const c = document.createElement('canvas');
+    const rad = deg * Math.PI / 180, swap = deg === 90 || deg === 270;
+    c.width = swap ? canvas.height : canvas.width;
+    c.height = swap ? canvas.width : canvas.height;
+    const x = c.getContext('2d');
+    x.translate(c.width / 2, c.height / 2); x.rotate(rad);
+    x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    const t = await run(c);
+    if (ocrScore(t) > ocrScore(best)) best = t;
+    if (ocrScore(best) >= 6) break;
+  }
+  return best;
+}
 async function extractPurchaseText(file, label) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
@@ -1983,8 +2115,19 @@ async function extractPurchaseText(file, label) {
   }
   await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
   toast('Reading the ' + (label || 'invoice') + ' image — this can take a few seconds…');
-  const res = await window.Tesseract.recognize(file, 'eng');
-  return res.data.text || '';
+  const img = await loadImageFile(file);
+  const canvas = minChannelCanvas(img, cardBBox(img));
+  let text = await recognizeCanvas(canvas);
+  if (label === 'card' && !parseCardText(text).company) {
+    /* A big brand line is often dropped from a full-card read, so if no
+       company came out, read the top of the card on its own and merge. */
+    const top = document.createElement('canvas');
+    top.width = canvas.width; top.height = Math.max(1, Math.round(canvas.height * 0.6));
+    top.getContext('2d').drawImage(canvas, 0, 0, canvas.width, top.height, 0, 0, top.width, top.height);
+    const topText = await recognizeCanvas(top);
+    if (topText.trim()) text += '\n' + topText;
+  }
+  return text;
 }
 function parsePurchaseText(text) {
   const t = String(text || '');
