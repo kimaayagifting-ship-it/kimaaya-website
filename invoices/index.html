@@ -202,7 +202,7 @@ tbody tr:hover{background:#FDF9F4}
   .signoff .sign{text-align:left}
   .totals{width:100%}
   /* tables scroll sideways inside their card instead of overflowing it */
-  #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #purchaseList, #agingReport, #topCustomers { overflow-x: auto; }
+  #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #purchaseList, #vendorPaymentList, #salesSummary, #monthlySummary, #gstSummary, #agingReport { overflow-x: auto; }
   th, td.num { white-space: nowrap; }
   td a { white-space: nowrap; }
 }
@@ -211,6 +211,11 @@ tbody tr:hover{background:#FDF9F4}
   .stat .val{font-size:17px}
   .inv-doc h1{font-size:22px}
   .inv-doc{padding:16px 12px}
+  /* On a phone the tables fit the screen instead of forcing sideways
+     scrolling: no forced minimum width, and the bulkiest low-value
+     column in each list is hidden (it is still visible in the detail). */
+  .tbl table{min-width:0}
+  .hide-sm{display:none}
 }
 @media print{
   body{background:#fff}
@@ -428,11 +433,10 @@ tbody tr:hover{background:#FDF9F4}
 
     <!-- Financials -->
     <section class="view hidden" id="view-financials">
-      <div class="view-head"><div><h1>Financials</h1><p>Monthly and overall summary, aging, GST and your best customers.</p></div></div>
+      <div class="view-head"><div><h1>Financials</h1><p>Monthly and overall summary, aging and GST.</p></div></div>
       <div class="card"><h2 style="margin-bottom:12px">Monthly summary</h2><div id="monthlySummary"></div></div>
       <div class="card"><h2 style="margin-bottom:12px">Aging — unpaid invoices by age</h2><div id="agingReport"></div></div>
-      <div class="card"><h2 style="margin-bottom:12px">Overall summary — GST</h2><div id="gstSummary"></div></div>
-      <div class="card"><h2 style="margin-bottom:12px">Top customers</h2><div id="topCustomers"></div></div>
+      <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Overall summary — GST</h2><select id="gstMonthFilter" aria-label="Filter GST by month"><option value="">All months</option></select></div><div id="gstSummary"></div></div>
     </section>
 
     <!-- Settings -->
@@ -931,7 +935,10 @@ function renderSalesSummary() {
   const issued = state.invoices.filter(i => i.status !== 'draft' && isPostingDoc(i));
   const billed = round2(issued.reduce((a, i) => a + Number(i.total), 0));
   const outstanding = round2(issued.reduce((a, i) => a + balanceFor(i), 0));
-  $('#salesSummary').innerHTML = '<table><tbody><tr><td>Billed</td><td class="num"><b>' + inr(billed) + '</b></td><td>Collected</td><td class="num"><b>' + inr(round2(billed - outstanding)) + '</b></td><td>Outstanding</td><td class="num"><b>' + inr(outstanding) + '</b></td></tr></tbody></table>';
+  /* Stacked rows, not one wide row: a six-column summary table is wider
+     than a phone screen and bursts out of its card, making the whole
+     page scroll sideways. */
+  $('#salesSummary').innerHTML = '<table><tbody><tr><td>Billed</td><td class="num"><b>' + inr(billed) + '</b></td></tr><tr><td>Collected</td><td class="num"><b>' + inr(round2(billed - outstanding)) + '</b></td></tr><tr><td>Outstanding</td><td class="num"><b>' + inr(outstanding) + '</b></td></tr></tbody></table>';
 }
 function renderInvoices() {
   renderSalesSummary();
@@ -941,8 +948,8 @@ function renderInvoices() {
   if (f) list = list.filter(i => displayStatus(i) === f);
   if (q) list = list.filter(i => (i.invoice_number || '').toLowerCase().includes(q) || (i.customer_name || customerName(i.customer_id) || '').toLowerCase().includes(q));
   const allChecked = list.length > 0 && list.every(i => state.selectedInvoices.has(i.id));
-  $('#invoiceList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="invSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th><th></th></tr></thead><tbody>' +
-    list.map(i => '<tr><td><input type="checkbox" class="inv-sel" data-id="' + i.id + '"' + (state.selectedInvoices.has(i.id) ? ' checked' : '') + ' aria-label="Select invoice"></td><td><a href="#" data-inv="' + i.id + '">' + esc(invDisplayNumber(i)) + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td>' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
+  $('#invoiceList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="invSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Customer</th><th>Issue date</th><th class="hide-sm">Due date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th><th></th></tr></thead><tbody>' +
+    list.map(i => '<tr><td><input type="checkbox" class="inv-sel" data-id="' + i.id + '"' + (state.selectedInvoices.has(i.id) ? ' checked' : '') + ' aria-label="Select invoice"></td><td><a href="#" data-inv="' + i.id + '">' + esc(invDisplayNumber(i)) + '</a></td><td>' + esc(i.customer_name || customerName(i.customer_id)) + '</td><td>' + fmtDate(i.issue_date) + '</td><td class="hide-sm">' + fmtDate(i.due_date) + '</td><td>' + statusBadge(i) + '</td><td class="num">' + inr(i.total) + '</td><td class="num">' + inr(balanceFor(i)) + '</td><td class="num"><button class="btn subtle small" data-view-inv="' + i.id + '">View</button></td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No invoices match. Create your first invoice to get started.</div>';
   $$('#invoiceList [data-inv], #invoiceList [data-view-inv]').forEach(el => el.addEventListener('click', e => { e.preventDefault(); openInvoiceDetail(el.dataset.inv || el.dataset.viewInv); }));
   const selAll = $('#invSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(i => { if (selAll.checked) state.selectedInvoices.add(i.id); else state.selectedInvoices.delete(i.id); }); renderInvoices(); });
@@ -1922,10 +1929,10 @@ function openVendorDetail(id) {
 
 /* ================= Payments ================= */
 function renderPayments() {
-  $('#paymentList').innerHTML = state.payments.length ? '<table><thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Method</th><th>Notes</th><th class="num">Amount</th></tr></thead><tbody>' +
+  $('#paymentList').innerHTML = state.payments.length ? '<table><thead><tr><th>Date</th><th>Invoice</th><th class="hide-sm">Customer</th><th>Method</th><th>Notes</th><th class="num">Amount</th></tr></thead><tbody>' +
     state.payments.map(p => {
       const inv = state.invoices.find(x => x.id === p.invoice_id);
-      return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(inv ? (inv.invoice_number || 'Draft') : '—') + '</td><td>' + esc(inv ? (inv.customer_name || customerName(inv.customer_id)) : '—') + '</td><td>' + esc(p.method || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td></tr>';
+      return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(inv ? (inv.invoice_number || 'Draft') : '—') + '</td><td class="hide-sm">' + esc(inv ? (inv.customer_name || customerName(inv.customer_id)) : '—') + '</td><td>' + esc(p.method || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td></tr>';
     }).join('') + '</tbody></table>'
     : '<div class="empty">No payments recorded yet.</div>';
 }
@@ -2412,22 +2419,20 @@ function renderFinancials() {
     months.map(m => { const v = byMonth[m]; return '<tr><td>' + monthLabel(m) + '</td><td>' + v.count + '</td><td class="num">' + inr(round2(v.billed)) + '</td><td class="num">' + inr(round2(v.billed - v.outstanding)) + '</td><td class="num">' + inr(round2(v.outstanding)) + '</td></tr>'; }).join('') +
     '<tr><td><b>Overall</b></td><td><b>' + tot.count + '</b></td><td class="num"><b>' + inr(round2(tot.billed)) + '</b></td><td class="num"><b>' + inr(round2(tot.billed - tot.outstanding)) + '</b></td><td class="num"><b>' + inr(round2(tot.outstanding)) + '</b></td></tr></tbody></table>'
     : '<div class="empty">No issued invoices yet.</div>';
-  const cgst = round2(issued.reduce((a, i) => a + Number(i.cgst), 0));
-  const sgst = round2(issued.reduce((a, i) => a + Number(i.sgst), 0));
-  const igst = round2(issued.reduce((a, i) => a + Number(i.igst), 0));
-  const billed = round2(issued.reduce((a, i) => a + Number(i.total), 0));
-  $('#gstSummary').innerHTML = '<dl class="kv"><dt>Invoices issued</dt><dd>' + issued.length + '</dd><dt>Total billed</dt><dd>' + inr(billed) + '</dd><dt>CGST collected</dt><dd>' + inr(cgst) + '</dd><dt>SGST collected</dt><dd>' + inr(sgst) + '</dd><dt>IGST collected</dt><dd>' + inr(igst) + '</dd><dt>Total GST</dt><dd><b>' + inr(round2(cgst + sgst + igst)) + '</b></dd></dl>';
-  const byCust = {};
-  issued.forEach(i => {
-    const name = i.customer_name || customerName(i.customer_id);
-    byCust[name] = byCust[name] || { total: 0, count: 0 };
-    byCust[name].total += Number(i.total); byCust[name].count += 1;
-  });
-  const top = Object.entries(byCust).sort((a, b) => b[1].total - a[1].total).slice(0, 5);
-  $('#topCustomers').innerHTML = top.length ? '<table><thead><tr><th>Customer</th><th>Invoices</th><th class="num">Total billed</th></tr></thead><tbody>' +
-    top.map(([n, v]) => '<tr><td>' + esc(n) + '</td><td>' + v.count + '</td><td class="num">' + inr(round2(v.total)) + '</td></tr>').join('') + '</tbody></table>'
-    : '<div class="empty">No issued invoices yet.</div>';
+  /* GST month filter: the dropdown lists the months invoices were issued
+     in; picking one shows that month's GST only, "All months" the overall
+     total. The selection survives re-renders. */
+  const gstSel = $('#gstMonthFilter');
+  const gstMonth = gstSel ? gstSel.value : '';
+  if (gstSel) gstSel.innerHTML = '<option value="">All months</option>' + months.map(m => '<option value="' + m + '"' + (m === gstMonth ? ' selected' : '') + '>' + monthLabel(m) + '</option>').join('');
+  const gstIssued = gstMonth ? issued.filter(i => (i.issue_date || '').slice(0, 7) === gstMonth) : issued;
+  const cgst = round2(gstIssued.reduce((a, i) => a + Number(i.cgst), 0));
+  const sgst = round2(gstIssued.reduce((a, i) => a + Number(i.sgst), 0));
+  const igst = round2(gstIssued.reduce((a, i) => a + Number(i.igst), 0));
+  const billed = round2(gstIssued.reduce((a, i) => a + Number(i.total), 0));
+  $('#gstSummary').innerHTML = '<dl class="kv"><dt>Invoices issued</dt><dd>' + gstIssued.length + '</dd><dt>Total billed</dt><dd>' + inr(billed) + '</dd><dt>CGST collected</dt><dd>' + inr(cgst) + '</dd><dt>SGST collected</dt><dd>' + inr(sgst) + '</dd><dt>IGST collected</dt><dd>' + inr(igst) + '</dd><dt>Total GST</dt><dd><b>' + inr(round2(cgst + sgst + igst)) + '</b></dd></dl>';
 }
+$('#gstMonthFilter').addEventListener('change', renderFinancials);
 
 /* ================= Init ================= */
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
