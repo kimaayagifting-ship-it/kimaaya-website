@@ -231,7 +231,7 @@ tbody tr:hover{background:#FDF9F4}
   .doc-scroll{overflow:visible !important}
   .view,.card{margin:0;padding:0;border:0}
   #printRoot{display:block !important}
-  body.printing #appView, body.printing #loginView{display:none !important}
+  body.printing #appView, body.printing #loginView, body.printing #modalRoot{display:none !important}
   .print-doc{page-break-after:always}
   .print-doc:last-child{page-break-after:auto}
 }
@@ -1502,7 +1502,15 @@ function openInvoiceDetail(invId) {
     invoiceDocHTML(inv, lines, paid, bal),
     true);
   $('#dClose').addEventListener('click', closeModal);
-  $('#dPrint').addEventListener('click', () => window.print());
+  $('#dPrint').addEventListener('click', () => {
+    /* Print this one invoice through #printRoot, the same path the bulk
+       print uses: the body.printing class hides the app (and the open
+       modal, see the print CSS), so only this document prints. Printing
+       the modal directly printed the invoice list behind it too. */
+    $('#printRoot').innerHTML = '<div class="print-doc">' + invoiceDocHTML(inv, lines, paid, bal) + '</div>';
+    document.body.classList.add('printing');
+    window.print();
+  });
   $('#dEdit').addEventListener('click', () => { closeModal(); openInvoiceForm(inv.id); });
   const payBtn = $('#dPay');
   if (payBtn) payBtn.addEventListener('click', () => { closeModal(); openPaymentForm(inv.id); });
