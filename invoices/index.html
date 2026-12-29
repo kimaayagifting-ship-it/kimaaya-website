@@ -1332,7 +1332,7 @@ function invoiceDocHTML(inv, lines, paid, bal) {
   const cfg = DOC_TYPES[docType];
   const orig = inv.original_invoice_id ? state.invoices.find(i => i.id === inv.original_invoice_id) : null;
   return '<div class="inv-doc">' +
-      '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">' + cfg.title + '</h1><div class="small muted">' + (docType === 'proforma' ? 'Not a tax invoice — no GST, no ITC' : docType === 'kacha' ? 'Not a tax invoice — no GST' : 'Original for recipient') + '</div></div>' +
+      '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">' + cfg.title + '</h1><div class="small muted">' + (docType === 'proforma' ? 'Not a tax invoice — GST estimated, no ITC' : docType === 'kacha' ? 'Not a tax invoice — no GST' : 'Original for recipient') + '</div></div>' +
       '<div class="meta"><b>' + esc(inv.invoice_number || 'DRAFT — not issued') + '</b><br>Issue date: ' + fmtDate(inv.issue_date) + '<br>Due date: ' + fmtDate(inv.due_date) + '<br>Place of supply: ' + esc(inv.place_of_supply || '—') + '</div></div>' +
       (orig ? '<div class="small" style="margin-top:8px">Against Tax Invoice <b>' + esc(orig.invoice_number) + '</b> dated ' + fmtDate(orig.issue_date) + '.</div>' : '') +
       '<div class="parties"><div><h4>Billed by</h4><b>' + esc(s.business_name || 'Kimaaya') + '</b><br>' + esc(s.address || '').replace(/\n/g, '<br>') + '<br>' + esc(s.email || '') + ' · ' + esc(s.phone || '') + '<br>GSTIN: ' + esc(s.gstin || '') + '</div>' +
