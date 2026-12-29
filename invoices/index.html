@@ -141,24 +141,33 @@ tbody tr:hover{background:#FDF9F4}
 .kv{display:grid;grid-template-columns:170px 1fr;gap:6px 14px;font-size:14px}
 .kv dt{color:var(--muted)} .kv dd{font-weight:500}
 
-/* ---------- Invoice document ---------- */
-.inv-doc{background:#fff;border:1px solid var(--line);border-radius:10px;padding:34px 38px;max-width:820px;margin:0 auto}
-.inv-doc .top{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid var(--terra);padding-bottom:16px;margin-bottom:18px}
-.inv-doc .top img{width:74px;height:84px;object-fit:cover;border-radius:8px}
-.inv-doc h1{font-size:26px;color:var(--terra-dark)}
-.inv-doc .meta{text-align:right;font-size:13.5px;line-height:1.7}
-.inv-doc .parties{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:18px;font-size:14px}
-.inv-doc .parties h4{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:5px}
-.inv-doc table th{background:#F7EFE8}
-.inv-doc .words{font-size:13.5px;background:#F7EFE8;border-radius:8px;padding:10px 12px;margin-top:14px}
-.inv-doc .foot{font-size:12.5px;color:var(--muted);margin-top:22px;border-top:1px solid var(--line);padding-top:12px;line-height:1.7}
-.signoff{display:flex;gap:24px;margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
-.signoff .decl{flex:1;font-size:13px;line-height:1.6}
-.signoff .decl h4{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--terra)}
-.signoff .decl p{margin:0 0 8px}
-.signoff .sign{text-align:right;max-width:320px}
-.signoff .sign img{width:230px;max-width:100%;margin:6px 0}
-.juris{text-align:center;font-size:12.5px;color:var(--muted);margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+/* ---------- Invoice document ----------
+   Caramelly-style layout, approved by the user 29 Dec 2026 (preview in
+   workspace/kimaaya-invoice-app/template-preview/). A fixed 700px A4
+   page, 9px text, short rows, no PAN anywhere, header reads
+   "Mehar Creations / Trading as Kimaaya". Rendered by invoiceDocHTML()
+   for every document type. On a narrow screen the page scrolls
+   sideways inside .doc-scroll; in print it is one A4 page (@page below). */
+.inv-doc{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:0 auto}
+.doc-scroll{overflow-x:auto}
+.doc-page{width:700px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:9px;line-height:1.15;color:#111}
+.doc-page table{width:100%;border-collapse:collapse;font-size:9px;margin:0}
+.doc-page th,.doc-page td{padding:1px 4px;border:0;vertical-align:top;text-align:left;font-size:9px}
+.doc-page table.doc-bordered th,.doc-page table.doc-bordered td{border:1px solid #999}
+.doc-page .doc-title{font-size:15px;font-weight:700}
+.doc-page .doc-sub{color:#444}
+.doc-page .doc-name{font-size:12px;font-weight:700}
+.doc-page .doc-sec{color:#7a3b1f;font-weight:700;letter-spacing:.4px}
+.doc-page .doc-sm{color:#444}
+.doc-page .doc-grey{background:#e9e9e9}
+.doc-page .doc-lightgrey{background:#f4f4f4}
+.doc-page tr.doc-grey th,.doc-page tr.doc-grey td{background:#e9e9e9}
+.doc-page tr.doc-lightgrey th,.doc-page tr.doc-lightgrey td{background:#f4f4f4}
+.doc-page .doc-num{text-align:right;font-variant-numeric:tabular-nums}
+.doc-page .doc-ctr{text-align:center}
+.doc-page .doc-logo{width:40px;height:46px}
+.doc-page .doc-stamp{width:120px;height:41px}
+.doc-page .doc-terms div{margin-top:1px}
 
 /* ---------- Toast / bottom nav ---------- */
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#33261E;color:#fff;padding:11px 18px;border-radius:9px;font-size:14px;z-index:100;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -194,12 +203,8 @@ tbody tr:hover{background:#FDF9F4}
   .modal{padding:18px 16px}
   .modal .actions .btn{flex:1 1 40%}
   .kv{grid-template-columns:1fr;gap:2px 0}
-  .inv-doc{padding:18px 16px}
-  .inv-doc .top{flex-direction:column;gap:10px}
-  .inv-doc .meta{text-align:left}
+  .inv-doc{padding:14px 12px}
   .tbl table{min-width:520px}
-  .signoff{flex-direction:column;gap:12px}
-  .signoff .sign{text-align:left}
   .totals{width:100%}
   /* tables scroll sideways inside their card instead of overflowing it */
   #recentInvoices, #recentPayments, #invoiceList, #customerList, #paymentList, #expenseList, #purchaseList, #vendorPaymentList, #salesSummary, #monthlySummary, #gstSummary, #agingReport { overflow-x: auto; }
@@ -209,20 +214,21 @@ tbody tr:hover{background:#FDF9F4}
 @media (max-width:480px){
   h1{font-size:20px}
   .stat .val{font-size:17px}
-  .inv-doc h1{font-size:22px}
-  .inv-doc{padding:16px 12px}
+  .inv-doc{padding:12px 8px}
   /* On a phone the tables fit the screen instead of forcing sideways
      scrolling: no forced minimum width, and the bulkiest low-value
      column in each list is hidden (it is still visible in the detail). */
   .tbl table{min-width:0}
   .hide-sm{display:none}
 }
+@page{size:A4;margin:12mm}
 @media print{
   body{background:#fff}
   .sidebar,.menu-btn,.side-backdrop,#toast,.no-print{display:none !important}
   .main{padding:0}
   #appView{display:block}
   .inv-doc{border:0;max-width:none;padding:0}
+  .doc-scroll{overflow:visible !important}
   .view,.card{margin:0;padding:0;border:0}
   #printRoot{display:block !important}
   body.printing #appView, body.printing #loginView{display:none !important}
@@ -515,9 +521,13 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const inr = n => '₹' + (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const money2 = n => (Number(n) || 0).toFixed(2);
+/* Indian grouping with two decimals, no ₹ — the invoice document prints amounts as 76,500.00 (Caramelly format). */
+const inr2 = n => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const fmtDate = iso => { if (!iso) return '—'; const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
+/* DD-MM-YYYY, the date format the invoice template uses (Caramelly format). */
+const fmtDateDMY = iso => { if (!iso) return '—'; const d = new Date(iso + 'T00:00:00'); const p = n => String(n).padStart(2, '0'); return p(d.getDate()) + '-' + p(d.getMonth() + 1) + '-' + d.getFullYear(); };
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
 let toastTimer = null;
@@ -1323,7 +1333,27 @@ function openInvoiceForm(invId, prefill) {
   refreshTaxHint(); refreshDocType();
 }
 
-/* ================= Invoices: detail / print ================= */
+/* ================= Invoices: detail / print =================
+   invoiceDocHTML renders any document (tax / proforma / credit note /
+   debit note / kacha) in the Caramelly-style template the user approved
+   on 29 Dec 2026 (preview: workspace/kimaaya-invoice-app/template-preview/).
+   Rules baked in (user decisions, 29 Dec 2026):
+   - No PAN anywhere on the invoice. GSTIN is shown; tax invoices show
+     ORIGINAL top-right instead.
+   - Supplier header: "Mehar Creations / Trading as Kimaaya".
+   - Jurisdiction: Gurugram, as on the user's previous PI (the old template
+     said Delhi — say so if tax invoices should go back to Delhi).
+   - Proforma: Payment Schedule with 70% advance / 30% on delivery computed
+     from the total, and the 4 fixed terms from the user's previous PI.
+   - Tax invoices: Paid / Balance box, "price actually charged".
+   - Line tax is derived from the invoice-level rate (invoice_items stores
+     no per-line tax); the invoice totals are always the stored values, so
+     a mixed-rate invoice (e.g. settled 008, whose packaging line is 0%
+     GST) still totals exactly.
+   - Ship To defaults to Bill To — the app stores no separate shipping
+     address. Order No / Transport Mode / Order Date show "—" — the app
+     doesn't store them. Date of Supply is the invoice's due date when
+     set, else "—". */
 function invoiceDocHTML(inv, lines, paid, bal) {
   const s = state.settings || {};
   const cust = state.customers.find(c => c.id === inv.customer_id);
@@ -1331,35 +1361,127 @@ function invoiceDocHTML(inv, lines, paid, bal) {
   const docType = docTypeOf(inv);
   const cfg = DOC_TYPES[docType];
   const orig = inv.original_invoice_id ? state.invoices.find(i => i.id === inv.original_invoice_id) : null;
-  return '<div class="inv-doc">' +
-      '<div class="top"><div><img src="logo.jpg" alt="Kimaaya logo"><h1 style="margin-top:10px">' + cfg.title + '</h1><div class="small muted">' + (docType === 'proforma' ? 'Not a tax invoice — GST estimated, no ITC' : docType === 'kacha' ? 'Not a tax invoice — no GST' : 'Original for recipient') + '</div></div>' +
-      '<div class="meta"><b>' + esc(inv.invoice_number || 'DRAFT — not issued') + '</b><br>Issue date: ' + fmtDate(inv.issue_date) + '<br>Due date: ' + fmtDate(inv.due_date) + '<br>Place of supply: ' + esc(inv.place_of_supply || '—') + '</div></div>' +
-      (orig ? '<div class="small" style="margin-top:8px">Against Tax Invoice <b>' + esc(orig.invoice_number) + '</b> dated ' + fmtDate(orig.issue_date) + '.</div>' : '') +
-      '<div class="parties"><div><h4>Billed by</h4><b>' + esc(s.business_name || 'Kimaaya') + '</b><br>' + esc(s.address || '').replace(/\n/g, '<br>') + '<br>' + esc(s.email || '') + ' · ' + esc(s.phone || '') + '<br>GSTIN: ' + esc(s.gstin || '') + '</div>' +
-      '<div><h4>Billed to</h4><b>' + esc(inv.customer_name || customerName(inv.customer_id)) + '</b><br>' + (cust ? esc(cust.billing_address || '').replace(/\n/g, '<br>') + '<br>' + esc(cust.email || '') + ' · ' + esc(cust.phone || '') + '<br>' + (cust.gstin ? 'GSTIN: ' + esc(cust.gstin) : '') : '') + '</div></div>' +
-      '<div class="tbl"><table><thead><tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' +
-      lines.map((l, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(l.description) + '</td><td>' + esc(l.hsn_sac || '—') + '</td><td class="num">' + l.qty + '</td><td class="num">' + inr(l.rate) + '</td><td class="num">' + inr(l.amount) + '</td></tr>').join('') +
-      '</tbody></table></div>' +
-      '<div style="display:flex;justify-content:flex-end;margin-top:14px"><div class="totals">' +
-        '<div class="row"><span>Subtotal</span><span>' + inr(inv.subtotal) + '</span></div>' +
-        (docType === 'kacha' ? '<div class="row small muted"><span>No GST — kacha bill</span><span></span></div>'
-          : (mode === 'intra'
-            ? '<div class="row"><span>CGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.cgst) + '</span></div><div class="row"><span>SGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.sgst) + '</span></div>'
-            : '<div class="row"><span>IGST' + (docType === 'proforma' ? ' (estimated)' : '') + '</span><span>' + inr(inv.igst) + '</span></div>')) +
-        '<div class="row grand"><span>Total' + (docType === 'credit_note' ? ' (credit)' : '') + '</span><span>' + inr(inv.total) + '</span></div>' +
-        (cfg.posting
-          ? '<div class="row"><span>Paid</span><span>' + inr(paid) + '</span></div><div class="row grand"><span>Balance due</span><span>' + inr(bal) + '</span></div>'
-          : '') +
-      '</div></div>' +
-      '<div class="words"><b>Amount in words:</b> ' + esc(inv.amount_in_words || amountInWords(inv.total)) + '</div>' +
-      (inv.notes ? '<p style="font-size:14px;margin-top:12px"><b>Notes:</b> ' + esc(inv.notes) + '</p>' : '') +
-      '<div class="foot">' + (s.bank_details ? 'Bank details: ' + esc(s.bank_details) + '<br>' : '') + (s.upi_id ? 'UPI: ' + esc(s.upi_id) + '<br>' : '') + esc(s.website || 'https://www.kimaaya.co') + ' · Small gestures, big connections.</div>' +
-      (cfg.posting
-        ? '<div class="signoff"><div class="decl"><h4>Declaration</h4><p>Certified that the particulars given above are true and correct and that the amount indicated represents the price actually charged.</p><p><b>E. &amp; O.E.</b></p></div>' +
-          '<div class="sign"><b>For MEHAR CREATIONS (Trading as Kimaaya)</b><img src="stamp.png" alt="Company stamp and signature"><div>Meha Sharma, Founder</div><div class="small muted">Authorised Signatory</div></div></div>' +
-          '<div class="juris">Subject to Delhi jurisdiction.</div>'
-        : '<p class="small muted" style="margin-top:14px">' + (docType === 'proforma' ? 'This is a proforma invoice — not a tax invoice. GST shown is an estimate only; no GST is payable and no input tax credit can be claimed on it.' : 'This is a kacha bill — not a tax invoice. No GST has been charged and no input tax credit can be claimed on it.') + '</p>') +
-    '</div>';
+  const isGstDoc = docType === 'tax' || docType === 'credit_note' || docType === 'debit_note';
+  const sub = Number(inv.subtotal) || 0;
+  const taxTotal = round2((Number(inv.cgst) || 0) + (Number(inv.sgst) || 0) + (Number(inv.igst) || 0));
+  const total = Number(inv.total) || 0;
+  const gstRate = sub > 0 ? round2(taxTotal / sub * 100) : 0;
+  /* Supplier state from the GSTIN (first two digits); place-of-supply code
+     by reverse lookup of the state name. */
+  const supCode = String(s.gstin || '').slice(0, 2);
+  const supState = GST_STATE_CODES[supCode] || supplierState() || '—';
+  const placeName = inv.place_of_supply || '—';
+  const placeCode = Object.keys(GST_STATE_CODES).find(k => GST_STATE_CODES[k] === placeName) || '';
+  /* Customer state from their GSTIN; falls back to the place of supply. */
+  const custCode = cust && cust.gstin ? String(cust.gstin).slice(0, 2) : placeCode;
+  const custState = GST_STATE_CODES[custCode] || placeName;
+  const custAddr = cust && cust.billing_address ? esc(cust.billing_address).replace(/\n/g, '<br>') : esc(placeName + ', India');
+  const custName = esc(inv.customer_name || customerName(inv.customer_id));
+  const custGstin = cust && cust.gstin ? esc(cust.gstin) : '—';
+  const supAddr = esc(s.address || '1st Floor, Shiv Ganga Enclave, Sahastradhara Road, near Sapna Pets Hospital, Dehradun, Uttarakhand 248013, India').replace(/\n/g, '<br>');
+  const contactEmail = esc(s.email || 'hello@kimaaya.co');
+  const contactWeb = esc((s.website || 'https://www.kimaaya.co').replace(/^https?:\/\//, ''));
+  const contactPhone = esc(s.phone || '+91 93540 65051');
+  const subtitle = docType === 'proforma' || docType === 'kacha' ? 'Not a tax invoice' : 'Original for recipient';
+  const footNote = docType === 'proforma' ? 'Proforma invoice — not a tax invoice; GST estimated, no ITC.'
+    : docType === 'kacha' ? 'Kacha bill — not a tax invoice; no GST, no ITC.'
+    : 'Original for recipient.';
+  /* Bank details: the stored text as-is (line breaks kept); the NEFT line
+     is added only when the stored text doesn't already carry it. */
+  const bankTxt = (s.bank_details || '').trim();
+  const bankHTML = bankTxt
+    ? esc(bankTxt).replace(/\n/g, '<br>') + (/neft/i.test(bankTxt) ? '' : '<br><span class="doc-sm">Payment by NEFT / RTGS / IMPS. Cheques subject to realisation.</span>')
+    : '<b>Account Name:</b> Meha Sharma<br><b>Bank:</b> IDFC First Bank, Vaishali Nagar, Jaipur<br><b>Account No.:</b> 10092707880<br><b>Account Type:</b> Savings &nbsp; <b>IFSC:</b> IDFB0042128<br><span class="doc-sm">Payment by NEFT / RTGS / IMPS. Cheques subject to realisation.</span>';
+  /* Items: discount is not stored anywhere, so it shows "—"; per-line tax
+     is derived from the invoice-level rate (see header comment). */
+  const lineTax = l => round2((Number(l.amount) || 0) * gstRate / 100);
+  const qtyTotal = round2(lines.reduce((a, l) => a + (Number(l.qty) || 0), 0));
+  const taxCol = mode === 'inter' ? 'IGST(₹)' : 'GST(₹)';
+  const itemsRows = lines.map((l, i) => '<tr><td class="doc-ctr">' + (i + 1) + '</td><td>' + esc(l.description) + '</td><td class="doc-ctr">' + (Number(l.qty) || 0) + '</td><td class="doc-num">' + inr2(l.rate) + '</td><td class="doc-num">—</td><td class="doc-num">' + inr2(l.amount) + '</td><td class="doc-ctr">' + esc(l.hsn_sac || '—') + '</td><td class="doc-ctr">' + (docType === 'kacha' ? '—' : gstRate) + '</td><td class="doc-num">' + (docType === 'kacha' ? '—' : inr2(lineTax(l))) + '</td><td class="doc-num">' + inr2(l.amount) + '</td></tr>').join('');
+  /* Right-hand box beside Bank details: the 70/30 schedule for proformas,
+     Paid / Balance for tax and kacha, the adjustment for credit/debit notes. */
+  let schedHTML;
+  if (docType === 'proforma') {
+    const adv = round2(total * 0.7);
+    const bal30 = round2(total - adv);
+    schedHTML = '<div class="doc-sec">PAYMENT SCHEDULE</div>' +
+      '<table class="doc-bordered"><tr><td>70% advance on order confirmation</td><td class="doc-num"><b>' + inr2(adv) + '</b></td></tr>' +
+      '<tr><td>30% balance on delivery</td><td class="doc-num"><b>' + inr2(bal30) + '</b></td></tr>' +
+      '<tr class="doc-lightgrey"><td><b>Total Value</b></td><td class="doc-num"><b>' + inr2(total) + '</b></td></tr></table>' +
+      '<div class="doc-sm" style="margin-top:2px">70% advance on receipt; delivery within 15 days.</div>';
+  } else if (docType === 'credit_note' || docType === 'debit_note') {
+    schedHTML = '<div class="doc-sec">ADJUSTMENT</div>' +
+      '<table class="doc-bordered"><tr><td>' + (docType === 'credit_note' ? 'Credit amount' : 'Debit amount') + '</td><td class="doc-num"><b>' + inr2(total) + '</b></td></tr>' +
+      '<tr><td>Against Tax Invoice</td><td class="doc-num">' + esc(orig ? orig.invoice_number : '—') + '</td></tr></table>';
+  } else {
+    schedHTML = '<div class="doc-sec">PAYMENT</div>' +
+      '<table class="doc-bordered"><tr><td>Total</td><td class="doc-num"><b>' + inr2(total) + '</b></td></tr>' +
+      '<tr><td>Paid</td><td class="doc-num">' + inr2(paid) + '</td></tr>' +
+      '<tr class="doc-lightgrey"><td><b>Balance due</b></td><td class="doc-num"><b>' + inr2(bal) + '</b></td></tr></table>';
+  }
+  /* Terms: the 4 fixed terms for proformas; otherwise the invoice's notes
+     (the Against line is stripped for credit/debit notes — it already
+     appears in the meta table above). */
+  let termsHTML;
+  if (docType === 'proforma') {
+    termsHTML = '<div class="doc-sec">TERMS AND CONDITIONS</div><div class="doc-terms" style="margin-top:2px">' +
+      '<div>1. &nbsp;Payment terms: 70% advance on order confirmation and 30% balance on delivery.</div>' +
+      '<div>2. &nbsp;Personalised and co-branded goods are not returnable once in production.</div>' +
+      '<div>3. &nbsp;The 70% advance is to be released immediately on receipt of this document. Delivery within 15 days from the date of receipt of the advance payment.</div>' +
+      '<div>4. &nbsp;This is a proforma invoice issued for your purchase order and advance payment. It is not a tax invoice. A tax invoice will be raised on despatch of the goods.</div></div>';
+  } else {
+    let noteTxt = (inv.notes || '').replace(/^Against Tax Invoice \S+ dated .+\.\s*/, '').trim();
+    if (!noteTxt) {
+      noteTxt = docType === 'kacha' ? 'Kacha bill — not a tax invoice. No GST charged.'
+        : (docType === 'credit_note' || docType === 'debit_note')
+          ? 'This ' + (docType === 'credit_note' ? 'credit' : 'debit') + ' note ' + (docType === 'credit_note' ? 'reduces' : 'increases') + ' the amount of Tax Invoice ' + (orig ? orig.invoice_number : '—') + (orig ? ' dated ' + fmtDateDMY(orig.issue_date) : '') + '.'
+          : defaultTerms();
+    }
+    termsHTML = '<div class="doc-sec">TERMS AND CONDITIONS</div><div style="margin-top:2px">' + esc(noteTxt).replace(/\n/g, '<br>') + '</div>';
+  }
+  /* Summary rows beside the terms (the terms cell spans all of them). */
+  const sumPairs = [['Total amount before Tax(₹)', inr2(sub)]];
+  if (docType === 'kacha') sumPairs.push(['Total Tax amount(₹)', '—']);
+  else if (mode === 'intra') {
+    sumPairs.push(['CGST(₹)' + (docType === 'proforma' ? ' (estimated)' : ''), inr2(inv.cgst)]);
+    sumPairs.push(['SGST(₹)' + (docType === 'proforma' ? ' (estimated)' : ''), inr2(inv.sgst)]);
+  } else sumPairs.push(['Total Tax amount(₹)' + (docType === 'proforma' ? ' (estimated)' : ''), inr2(taxTotal)]);
+  sumPairs.push(['Total amount after Tax(₹)', inr2(total)]);
+  sumPairs.push(['TOTAL(₹)', inr2(total)]);
+  const sumCell = (p, bold) => '<td>' + (bold ? '<b>' + p[0] + '</b>' : p[0]) + '</td><td class="doc-num">' + (bold ? '<b>' + p[1] + '</b>' : p[1]) + '</td>';
+  const sumRows = sumPairs.map((p, i) => i === 0 ? sumCell(p, false) : '<tr>' + sumCell(p, i === sumPairs.length - 1) + '</tr>').join('');
+  const declText = (docType === 'proforma' || docType === 'kacha') ? 'proposed for this supply' : 'actually charged';
+  return '<div class="inv-doc"><div class="doc-scroll"><div class="doc-page">' +
+    '<table class="doc-head"><tr>' +
+      '<td width="22%" valign="top"><div class="doc-title">' + esc(cfg.label) + '</div><div class="doc-sub">' + subtitle + '</div><div style="margin-top:3px"><b>GSTIN : ' + esc(s.gstin || '') + '</b></div></td>' +
+      '<td width="56%" align="center" valign="top"><img src="logo.jpg" class="doc-logo" alt="Kimaaya logo"><br><b class="doc-name">Mehar Creations</b><br>Trading as Kimaaya<br>' + supAddr + '</td>' +
+      '<td width="22%" align="right" valign="top">' + (isGstDoc ? '<b>ORIGINAL</b>' : '') + '</td>' +
+    '</tr><tr><td>' + contactEmail + '</td><td align="center">' + contactWeb + '</td><td align="right">' + contactPhone + '</td></tr></table>' +
+    '<table class="doc-bordered">' +
+      '<tr><td>Invoice No: <b>' + esc(inv.invoice_number || 'DRAFT — not issued') + '</b></td><td>Order No: <b>—</b></td><td>Transport Mode: —</td></tr>' +
+      '<tr><td>Invoice Date: <b>' + fmtDateDMY(inv.issue_date) + '</b></td><td>Order Date: —</td><td>Date of Supply: <b>' + fmtDateDMY(inv.due_date) + '</b></td></tr>' +
+      '<tr><td>State: <b>' + esc(supState) + '</b></td><td>Code &nbsp; <b>' + esc(supCode || '—') + '</b></td><td>Place of Supply: <b>' + esc(placeName) + (placeCode ? ' (' + placeCode + ')' : '') + '</b></td></tr>' +
+      (orig ? '<tr><td colspan="3">Against Tax Invoice <b>' + esc(orig.invoice_number) + '</b> dated ' + fmtDateDMY(orig.issue_date) + '.</td></tr>' : '') +
+    '</table>' +
+    '<table class="doc-bordered">' +
+      '<tr><td width="50%" class="doc-grey doc-ctr"><b>BILL TO PARTY</b></td><td width="50%" class="doc-grey doc-ctr"><b>SHIP TO PARTY / DELIVERY ADDRESS</b></td></tr>' +
+      '<tr><td><b>' + custName + '</b><br>' + custAddr + '</td><td><b>' + custName + '</b><br>' + custAddr + '</td></tr>' +
+      '<tr><td><b>GSTIN:</b> ' + custGstin + '</td><td><b>GSTIN:</b> ' + custGstin + '</td></tr>' +
+      '<tr><td>State: <b>' + esc(custState) + (custCode ? ' (' + custCode + ')' : '') + '</b> &nbsp; <b>Country:</b> India</td><td>State: <b>' + esc(custState) + (custCode ? ' (' + custCode + ')' : '') + '</b> &nbsp; <b>Country:</b> India</td></tr>' +
+    '</table>' +
+    '<table class="doc-bordered">' +
+      '<tr class="doc-grey"><th class="doc-ctr" width="4%">#</th><th class="doc-ctr" width="22%">ITEM - SKU</th><th class="doc-ctr" width="6%">QTY</th><th class="doc-num" width="10%">RATE(₹)</th><th class="doc-num" width="12%">DISCOUNT(₹)</th><th class="doc-num" width="11%">TAXABLE(₹)</th><th class="doc-ctr" width="8%">HSN</th><th class="doc-ctr" width="6%">GST %</th><th class="doc-num" width="10%">' + taxCol + '</th><th class="doc-num" width="11%">TOTAL(₹)</th></tr>' +
+      itemsRows +
+      '<tr class="doc-lightgrey"><td colspan="2" class="doc-ctr"><b>TOTAL</b></td><td class="doc-ctr"><b>' + qtyTotal + '</b></td><td></td><td></td><td></td><td></td><td></td><td class="doc-num"><b>' + (docType === 'kacha' ? '—' : inr2(taxTotal)) + '</b></td><td class="doc-num"><b>' + inr2(total) + '</b></td></tr>' +
+      '<tr><td colspan="10"><b>Total Amount in Words:</b>&nbsp; ' + esc(inv.amount_in_words || amountInWords(total)) + '</td></tr>' +
+    '</table>' +
+    '<table class="doc-bordered">' +
+      '<tr><td width="55%" valign="top"><div class="doc-sec">BANK DETAILS</div>' + bankHTML + '</td><td colspan="2" valign="top">' + schedHTML + '</td></tr>' +
+      '<tr><td width="55%" rowspan="' + sumPairs.length + '" valign="top">' + termsHTML + '</td>' + sumRows + '</tr>' +
+      '<tr><td valign="top"><div class="doc-sec">DECLARATION</div><p style="line-height:1.2;margin:0">Certified that the particulars given above are true and correct and that the amount indicated represents the price ' + declText + '.</p><p style="margin:2px 0 0 0"><b>E. &amp; O.E.</b></p></td><td colspan="2" align="right" valign="top"><b>For MEHAR CREATIONS (Trading as Kimaaya)</b><br><img src="stamp.png" class="doc-stamp" alt="Stamp and signature"><br>Meha Sharma, Founder<br><span class="doc-sm">Authorised Signatory</span></td></tr>' +
+      '<tr><td colspan="3" class="doc-lightgrey doc-ctr doc-sm">Subject to Gurugram jurisdiction. &nbsp;|&nbsp; ' + footNote + '</td></tr>' +
+    '</table>' +
+  '</div></div></div>';
 }
 
 function openInvoiceDetail(invId) {
