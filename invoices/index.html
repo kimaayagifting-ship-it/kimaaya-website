@@ -1128,7 +1128,7 @@ function openInvoiceForm(invId, prefill) {
      preview → back-to-edit — the kacha note then stuck to every type. */
   function defaultNotesFor(type) {
     return type === 'tax' ? defaultTerms()
-      : type === 'proforma' ? 'Proforma Invoice — not a tax invoice. Prices and GST shown are estimates. Valid for 30 days.'
+      : type === 'proforma' ? 'Proforma Invoice — not a tax invoice. Prices and GST shown are estimates. Valid for 30 days. ' + defaultTerms() + '.'
       : type === 'kacha' ? 'Kacha bill — not a tax invoice. No GST charged.'
       : '';
   }
