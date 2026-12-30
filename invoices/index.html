@@ -423,7 +423,9 @@ tbody tr:hover{background:#FDF9F4}
 
     <!-- Vendor payments -->
     <section class="view hidden" id="view-vendorpayments">
-      <div class="view-head"><div><h1>Vendor payments</h1><p>Every payment to a vendor — against a bill or an order.</p></div></div>
+      <div class="view-head"><div><h1>Vendor payments</h1><p>Every payment to a vendor — against a bill, an order, or a vendor directly.</p></div>
+        <div class="toolbar"><button class="btn" id="newVendorPaymentBtn" type="button">+ Record payment</button></div>
+      </div>
       <div class="card"><div id="vendorPaymentList"></div></div>
     </section>
 
@@ -1607,8 +1609,19 @@ function itemAmount(it) { return round2(Number(it.total_qty || 0) * Number(it.un
 /* Per-vendor roll-up for one order: items, total cost, paid, pending. */
 /* Paid / pending on one supplier bill: a payment recorded against the bill
    (vendor_payments.purchase_invoice_id) counts here, and because it also
-   carries the bill's order_id / vendor_id it counts on the order too. */
-function purchasePaidFor(id) { return round2(state.vendorPayments.filter(p => p.purchase_invoice_id === id).reduce((a, p) => a + Number(p.amount), 0)); }
+   carries the bill's order_id / vendor_id it counts on the order too.
+   An advance recorded against the vendor before the bill existed — no bill
+   link yet, and either no order or the bill's order — also counts here, so
+   the tax invoice picks it up the moment it is stored. The PI itself is
+   never stored; only the tax invoice is. */
+function purchasePaidFor(id) {
+  const bill = state.purchaseInvoices.find(x => x.id === id);
+  return round2(state.vendorPayments.filter(p => {
+    if (p.purchase_invoice_id === id) return true;
+    if (!p.purchase_invoice_id && bill && bill.vendor_id && p.vendor_id === bill.vendor_id && (!p.order_id || p.order_id === bill.order_id)) return true;
+    return false;
+  }).reduce((a, p) => a + Number(p.amount), 0));
+}
 function purchasePendingFor(p) { return round2(Number(p.total) - purchasePaidFor(p.id)); }
 function orderVendorTotals(orderId) {
   const map = {};
@@ -1811,6 +1824,38 @@ function openVendorPaymentForm(orderId, vendorId) {
     await loadAll(); renderAll(); closeModal(); toast('Vendor payment recorded.');
   });
 }
+/* Record a vendor payment from the Purchase side, against a vendor directly
+   — no order and no bill needed. This is how an advance against a vendor's
+   proforma is recorded: the PI itself is never stored, only the tax invoice
+   is, and the bill picks the advance up once it arrives (see purchasePaidFor).
+   The bill dropdown is optional; pick one only if the bill is already stored. */
+function openStandaloneVendorPaymentForm() {
+  const vendors = [...state.vendors].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  if (!vendors.length) { toast('Add a vendor first.'); return; }
+  const vOpts = vendors.map(v => '<option value="' + v.id + '">' + esc(v.name) + (v.company ? ' — ' + esc(v.company) : '') + '</option>').join('');
+  const billOptsFor = vid => '<option value="">— None —</option>' + state.purchaseInvoices.filter(x => x.vendor_id === vid && purchasePendingFor(x) > 0).map(x => '<option value="' + x.id + '">' + esc(x.invoice_number || '—') + ' — ' + esc(x.seller_name || '') + ' · pending ' + inr(purchasePendingFor(x)) + '</option>').join('');
+  openModal('<h2>Record vendor payment</h2><p class="sub">Advance or balance paid to a vendor — record it here even before their bill arrives.</p>' +
+    '<form id="svpForm" style="display:grid;gap:14px">' +
+    '<div><label>Vendor</label><select id="svpVendor">' + vOpts + '</select></div>' +
+    '<div><label>Against bill (optional)</label><select id="svpBill">' + billOptsFor(vendors[0].id) + '</select></div>' +
+    '<div class="grid3"><div><label>Date</label><input id="svpDate" type="date" value="' + todayISO() + '"></div>' +
+    '<div><label>Amount (₹)</label><input id="svpAmt" type="number" min="0.01" step="0.01" required></div>' +
+    '<div><label>Type</label><select id="svpType"><option value="advance">Advance</option><option value="balance">Balance</option></select></div></div>' +
+    '<div><label>Mode</label><select id="svpMode"><option>UPI</option><option>Bank transfer</option><option>Cash</option><option>Other</option></select></div>' +
+    '<div><label>Notes</label><textarea id="svpNotes" rows="2" placeholder="e.g. Advance against vendor PI"></textarea></div>' +
+    '<div class="actions"><button type="button" class="btn subtle" id="svpCancel">Cancel</button><button type="submit" class="btn">Save payment</button></div></form>');
+  $('#svpCancel').addEventListener('click', closeModal);
+  $('#svpVendor').addEventListener('change', () => { $('#svpBill').innerHTML = billOptsFor($('#svpVendor').value); });
+  $('#svpForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = { order_id: null, vendor_id: $('#svpVendor').value, purchase_invoice_id: $('#svpBill').value || null, payment_date: $('#svpDate').value || todayISO(), amount: round2(Number($('#svpAmt').value)), type: $('#svpType').value, mode: $('#svpMode').value, notes: $('#svpNotes').value.trim() };
+    if (!row.amount) { toast('Enter an amount.'); return; }
+    const { error } = await sb.from('vendor_payments').insert(row);
+    if (error) { toast('Could not save: ' + error.message); return; }
+    await loadAll(); renderAll(); closeModal(); toast('Vendor payment recorded.');
+  });
+}
+$('#newVendorPaymentBtn').addEventListener('click', openStandaloneVendorPaymentForm);
 /* WhatsApp: normalise an Indian number to wa.me form (91 + 10 digits). */
 function waNumber(n) {
   let d = String(n || '').replace(/\D/g, '');
@@ -2177,7 +2222,7 @@ function renderVendorPayments() {
   const billOf = id => state.purchaseInvoices.find(x => x.id === id);
   $('#vendorPaymentList').innerHTML = list.length ? '<table><thead><tr><th>Date</th><th>Vendor</th><th>Bill</th><th>Order</th><th>Type</th><th>Mode</th><th>Notes</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
     list.map(p => { const b = billOf(p.purchase_invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(p.vendor_id ? vendorName(p.vendor_id) : (b ? (b.seller_name || '—') : '—')) + '</td><td>' + esc(b ? (b.invoice_number || '—') : '—') + '</td><td>' + esc(p.order_id ? orderTitle(p.order_id) : '—') + '</td><td>' + (p.type === 'balance' ? 'Balance' : 'Advance') + '</td><td>' + esc(p.mode || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td class="num"><button class="btn subtle small" data-del-vpay2="' + p.id + '">Delete</button></td></tr>'; }).join('') + '</tbody></table>'
-    : '<div class="empty">No vendor payments yet. Record one against a supplier bill, or from an order’s Vendors table.</div>';
+    : '<div class="empty">No vendor payments yet. Tap "+ Record payment" above to record an advance against a vendor — even before their bill arrives.</div>';
   $$('#vendorPaymentList [data-del-vpay2]').forEach(x => x.addEventListener('click', async () => {
     if (!confirm('Delete this vendor payment?')) return;
     const { error } = await sb.from('vendor_payments').delete().eq('id', x.dataset.delVpay2);
