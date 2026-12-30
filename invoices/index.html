@@ -1829,18 +1829,22 @@ function openVendorPaymentForm(orderId, vendorId) {
    proforma is recorded: the PI itself is never stored, only the tax invoice
    is, and the bill picks the advance up once it arrives (see purchasePaidFor).
    The bill dropdown is optional; pick one only if the bill is already stored. */
-function openStandaloneVendorPaymentForm() {
+function openStandaloneVendorPaymentForm(prefill) {
   const vendors = [...state.vendors].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   if (!vendors.length) { toast('Add a vendor first.'); return; }
-  const vOpts = vendors.map(v => '<option value="' + v.id + '">' + esc(v.name) + (v.company ? ' — ' + esc(v.company) : '') + '</option>').join('');
-  const billOptsFor = vid => '<option value="">— None —</option>' + state.purchaseInvoices.filter(x => x.vendor_id === vid && purchasePendingFor(x) > 0).map(x => '<option value="' + x.id + '">' + esc(x.invoice_number || '—') + ' — ' + esc(x.seller_name || '') + ' · pending ' + inr(purchasePendingFor(x)) + '</option>').join('');
-  openModal('<h2>Record vendor payment</h2><p class="sub">Advance or balance paid to a vendor — record it here even before their bill arrives.</p>' +
+  const preVendor = (prefill && prefill.vendorId) || vendors[0].id;
+  const preBill = (prefill && prefill.billId) || null;
+  const preType = (prefill && prefill.type) || 'advance';
+  const vOpts = vendors.map(v => '<option value="' + v.id + '"' + (v.id === preVendor ? ' selected' : '') + '>' + esc(v.name) + (v.company ? ' — ' + esc(v.company) : '') + '</option>').join('');
+  const billOptsFor = vid => '<option value="">— None —</option>' + state.purchaseInvoices.filter(x => x.vendor_id === vid && purchasePendingFor(x) > 0).map(x => '<option value="' + x.id + '"' + (x.id === preBill ? ' selected' : '') + '>' + esc(x.invoice_number || '—') + ' — ' + esc(x.seller_name || '') + ' · pending ' + inr(purchasePendingFor(x)) + '</option>').join('');
+  const isBalance = preType === 'balance';
+  openModal('<h2>' + (isBalance ? 'Record balance payment' : 'Record vendor payment') + '</h2><p class="sub">' + (isBalance ? 'The remaining amount for this vendor — against the bill if it is stored.' : 'Advance or balance paid to a vendor — record it here even before their bill arrives.') + '</p>' +
     '<form id="svpForm" style="display:grid;gap:14px">' +
     '<div><label>Vendor</label><select id="svpVendor">' + vOpts + '</select></div>' +
-    '<div><label>Against bill (optional)</label><select id="svpBill">' + billOptsFor(vendors[0].id) + '</select></div>' +
+    '<div><label>Against bill (optional)</label><select id="svpBill">' + billOptsFor(preVendor) + '</select></div>' +
     '<div class="grid3"><div><label>Date</label><input id="svpDate" type="date" value="' + todayISO() + '"></div>' +
     '<div><label>Amount (₹)</label><input id="svpAmt" type="number" min="0.01" step="0.01" required></div>' +
-    '<div><label>Type</label><select id="svpType"><option value="advance">Advance</option><option value="balance">Balance</option></select></div></div>' +
+    '<div><label>Type</label><select id="svpType"><option value="advance"' + (isBalance ? '' : ' selected') + '>Advance</option><option value="balance"' + (isBalance ? ' selected' : '') + '>Balance</option></select></div></div>' +
     '<div><label>Mode</label><select id="svpMode"><option>UPI</option><option>Bank transfer</option><option>Cash</option><option>Other</option></select></div>' +
     '<div><label>Notes</label><textarea id="svpNotes" rows="2" placeholder="e.g. Advance against vendor PI"></textarea></div>' +
     '<div class="actions"><button type="button" class="btn subtle" id="svpCancel">Cancel</button><button type="submit" class="btn">Save payment</button></div></form>');
@@ -2198,8 +2202,8 @@ function purchaseItemsFor(id) { return state.purchaseItems.filter(i => i.purchas
 function renderPurchases() {
   const list = [...state.purchaseInvoices].sort((a, b) => String(b.invoice_date || b.created_at || '').localeCompare(String(a.invoice_date || a.created_at || '')));
   const allChecked = list.length > 0 && list.every(p => state.selectedPurchases.has(p.id));
-  $('#purchaseList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="purSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Seller</th><th>Order</th><th>Date</th><th class="num">GST</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Pending</th><th></th></tr></thead><tbody>' +
-    list.map(p => '<tr><td><input type="checkbox" class="pur-sel" data-id="' + p.id + '"' + (state.selectedPurchases.has(p.id) ? ' checked' : '') + ' aria-label="Select purchase invoice"></td><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + esc(p.order_id ? orderTitle(p.order_id) : '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.gst_amount) + '</td><td class="num">' + inr(p.total) + '</td><td class="num">' + inr(purchasePaidFor(p.id)) + '</td><td class="num">' + inr(purchasePendingFor(p)) + '</td><td class="num"><button class="btn subtle small" data-view-pur="' + p.id + '">View</button> <button class="btn subtle small" data-del-pur="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
+  $('#purchaseList').innerHTML = list.length ? '<table><thead><tr><th><input type="checkbox" id="purSelAll"' + (allChecked ? ' checked' : '') + ' aria-label="Select all"></th><th>Invoice</th><th>Seller</th><th>Date</th><th class="num">GST</th><th class="num">Total</th><th></th></tr></thead><tbody>' +
+    list.map(p => '<tr><td><input type="checkbox" class="pur-sel" data-id="' + p.id + '"' + (state.selectedPurchases.has(p.id) ? ' checked' : '') + ' aria-label="Select purchase invoice"></td><td><b>' + esc(p.invoice_number || '—') + '</b></td><td>' + esc(p.seller_name || '—') + '</td><td>' + fmtDate(p.invoice_date) + '</td><td class="num">' + inr(p.gst_amount) + '</td><td class="num">' + inr(p.total) + '</td><td class="num"><button class="btn subtle small" data-view-pur="' + p.id + '">View</button> <button class="btn subtle small" data-del-pur="' + p.id + '">Delete</button></td></tr>').join('') + '</tbody></table>'
     : '<div class="empty">No purchase invoices yet. Upload a supplier invoice and its details will be captured here.</div>';
   const selAll = $('#purSelAll'); if (selAll) selAll.addEventListener('change', () => { list.forEach(p => { if (selAll.checked) state.selectedPurchases.add(p.id); else state.selectedPurchases.delete(p.id); }); renderPurchases(); });
   $$('#purchaseList .pur-sel').forEach(cb => cb.addEventListener('change', () => { if (cb.checked) state.selectedPurchases.add(cb.dataset.id); else state.selectedPurchases.delete(cb.dataset.id); updatePurchaseSelBar(); syncPurSelBoxes(); }));
@@ -2221,13 +2225,20 @@ function renderVendorPayments() {
   const list = [...state.vendorPayments].sort((a, b) => String(b.payment_date || b.created_at || '').localeCompare(String(a.payment_date || a.created_at || '')));
   const billOf = id => state.purchaseInvoices.find(x => x.id === id);
   $('#vendorPaymentList').innerHTML = list.length ? '<table><thead><tr><th>Date</th><th>Vendor</th><th>Bill</th><th>Order</th><th>Type</th><th>Mode</th><th>Notes</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
-    list.map(p => { const b = billOf(p.purchase_invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(p.vendor_id ? vendorName(p.vendor_id) : (b ? (b.seller_name || '—') : '—')) + '</td><td>' + esc(b ? (b.invoice_number || '—') : '—') + '</td><td>' + esc(p.order_id ? orderTitle(p.order_id) : '—') + '</td><td>' + (p.type === 'balance' ? 'Balance' : 'Advance') + '</td><td>' + esc(p.mode || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td class="num"><button class="btn subtle small" data-del-vpay2="' + p.id + '">Delete</button></td></tr>'; }).join('') + '</tbody></table>'
+    list.map(p => { const b = billOf(p.purchase_invoice_id); return '<tr><td>' + fmtDate(p.payment_date) + '</td><td>' + esc(p.vendor_id ? vendorName(p.vendor_id) : (b ? (b.seller_name || '—') : '—')) + '</td><td>' + esc(b ? (b.invoice_number || '—') : '—') + '</td><td>' + esc(p.order_id ? orderTitle(p.order_id) : '—') + '</td><td>' + (p.type === 'balance' ? 'Balance' : 'Advance') + '</td><td>' + esc(p.mode || '—') + '</td><td>' + esc(p.notes || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td class="num"><button class="btn subtle small" data-bal-vpay="' + p.id + '">Balance</button> <button class="btn subtle small" data-del-vpay2="' + p.id + '">Delete</button></td></tr>'; }).join('') + '</tbody></table>'
     : '<div class="empty">No vendor payments yet. Tap "+ Record payment" above to record an advance against a vendor — even before their bill arrives.</div>';
   $$('#vendorPaymentList [data-del-vpay2]').forEach(x => x.addEventListener('click', async () => {
     if (!confirm('Delete this vendor payment?')) return;
     const { error } = await sb.from('vendor_payments').delete().eq('id', x.dataset.delVpay2);
     if (error) { toast('Could not delete: ' + error.message); return; }
     await loadAll(); renderAll(); toast('Vendor payment deleted.');
+  }));
+  /* Add the balance for this payment: opens the record form with the same
+     vendor (or the bill's vendor) and bill already picked, Type = Balance. */
+  $$('#vendorPaymentList [data-bal-vpay]').forEach(x => x.addEventListener('click', () => {
+    const p = state.vendorPayments.find(v => v.id === x.dataset.balVpay); if (!p) return;
+    const b = p.purchase_invoice_id ? state.purchaseInvoices.find(v => v.id === p.purchase_invoice_id) : null;
+    openStandaloneVendorPaymentForm({ vendorId: p.vendor_id || (b && b.vendor_id) || null, billId: p.purchase_invoice_id || null, type: 'balance' });
   }));
 }
 function syncPurSelBoxes() {
