@@ -256,12 +256,10 @@ tbody tr:hover{background:#FDF9F4}
       </div>
       <div class="login-error" id="loginError"></div>
       <button class="btn" type="submit" id="loginBtn">Sign in</button>
-      <div class="row2">
-        <button class="btn ghost" type="button" id="signupBtn">Create account</button>
+      <div style="margin-top:10px">
         <button class="btn subtle" type="button" id="resetBtn">Forgot password</button>
       </div>
     </form>
-    <p class="small muted" style="margin-top:16px">First time here? Tap “Create account” with your work email. Your invoices sync across phone, iPad and laptop.</p>
   </div>
 </div>
 
@@ -652,9 +650,14 @@ function validateDocState(st) {
 }
 
 /* ================= Auth ================= */
+/* Only hello@kimaaya.co may use this app. Supabase sign-ups are disabled, and
+   any other signed-in account is signed straight back out. */
+const ALLOWED_EMAIL = 'hello@kimaaya.co';
+function isAllowedUser(u) { return !!u && String(u.email || '').toLowerCase() === ALLOWED_EMAIL; }
 async function checkSession() {
   const { data } = await sb.auth.getSession();
   state.user = data.session ? data.session.user : null;
+  if (state.user && !isAllowedUser(state.user)) { await sb.auth.signOut(); state.user = null; showLogin(); $('#loginError').textContent = 'Access is restricted to hello@kimaaya.co.'; return; }
   if (state.user) { await enterApp(); } else { showLogin(); }
 }
 function showLogin() {
@@ -676,17 +679,8 @@ $('#loginForm').addEventListener('submit', async e => {
   const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
   $('#loginBtn').disabled = false;
   if (error) { $('#loginError').textContent = error.message; return; }
+  if (!isAllowedUser(data.user)) { await sb.auth.signOut(); $('#loginError').textContent = 'Access is restricted to hello@kimaaya.co.'; return; }
   state.user = data.user; await enterApp();
-});
-$('#signupBtn').addEventListener('click', async () => {
-  const email = $('#loginEmail').value.trim(), pass = $('#loginPass').value;
-  if (!email || pass.length < 6) { $('#loginError').textContent = 'Enter your email and a password of at least 6 characters, then tap Create account.'; return; }
-  $('#loginError').textContent = ''; $('#signupBtn').disabled = true;
-  const { data, error } = await sb.auth.signUp({ email, password: pass });
-  $('#signupBtn').disabled = false;
-  if (error) { $('#loginError').textContent = error.message; return; }
-  if (data.session) { state.user = data.user; await enterApp(); toast('Account created — welcome to Kimaaya Invoices.'); }
-  else { $('#loginError').textContent = 'Account created. Please sign in with the same email and password.'; }
 });
 $('#resetBtn').addEventListener('click', async () => {
   const email = $('#loginEmail').value.trim();
